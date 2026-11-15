@@ -132,17 +132,35 @@ describe('solving', () => {
     }
   };
 
-  it('marks the tier, records it, and locks the board', async () => {
+  it('marks the tier once the win has played, records it, and locks the board', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { wrapper, store } = await start();
     expect(wrapper.find('[data-badge]').exists()).toBe(false);
     await solveByTapping(wrapper);
+    expect(wrapper.find('[data-water]').exists()).toBe(true);
+    expect(wrapper.find('[data-badge]').exists()).toBe(false);
+    expect(store.load(DAY, 'easy')?.solved).toBe(true);
+    await vi.advanceTimersByTimeAsync(3000);
     expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
     expect(store.load(DAY, 'easy')?.solved).toBe(true);
     const cell = open[0]!;
     const before = wrapper.find(`[data-art] [data-cell="${cell}"]`).html();
     await slot(wrapper, (tiles.indexOf(puzzle.solution[cell]!) + 1) % tiles.length).trigger('click');
-    await hit(wrapper, cell).trigger('click');
+    expect(hit(wrapper, cell).exists()).toBe(false);
     expect(wrapper.find(`[data-art] [data-cell="${cell}"]`).html()).toBe(before);
+  });
+
+  it('shows the check for a tier switched away from mid-win', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { wrapper } = await start();
+    await solveByTapping(wrapper);
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(false);
+    await wrapper.find('[data-value="hard"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
+    await wrapper.find('[data-value="easy"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
   });
 
   it('unlocks on reset and keeps the check for the day', async () => {
@@ -167,6 +185,30 @@ describe('solving', () => {
     first.wrapper.unmount();
     const { wrapper } = await start(store);
     expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
+  });
+
+  it('shows a board solved before the page loaded as finished water, with no animation', async () => {
+    const store = createStore(memoryBackend());
+    const first = await start(store);
+    await solveByTapping(first.wrapper);
+    first.wrapper.unmount();
+    const { wrapper } = await start(store);
+    expect(wrapper.find('[data-water]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-water]').every((w) => w.attributes('data-mode') === 'static')).toBe(true);
+    expect(wrapper.find('.bounce').exists()).toBe(false);
+  });
+
+  it('plays the win from the cell that was just edited, and drops the water on reset', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { wrapper } = await start();
+    await solveByTapping(wrapper);
+    const last = open.at(-1)!;
+    const started = wrapper.findAll('[data-art] [data-water]').filter((w) => w.attributes('data-mode') === 'animate');
+    expect(started.length).toBeGreaterThan(0);
+    expect(wrapper.find(`[data-art] [data-cell="${last}"] [data-water]`).attributes('style')).toContain('--delay: 0ms');
+    await wrapper.find('[data-reset]').trigger('click');
+    await wrapper.find('[data-reset]').trigger('click');
+    expect(wrapper.find('[data-water]').exists()).toBe(false);
   });
 });
 

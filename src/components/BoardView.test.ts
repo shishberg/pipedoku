@@ -1,7 +1,8 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { generate } from '../engine/generator';
 import { createGame } from '../game/game';
-import { smallPuzzle } from '../game/testing';
+import { smallPuzzle, solve } from '../game/testing';
 import BoardView from './BoardView.vue';
 import { hotbarTiles } from './placement';
 
@@ -63,6 +64,20 @@ describe('BoardView', () => {
     expect(arm(wrapper, 6, 3).attributes('data-state')).toBe('ghost');
   });
 
+  it('shows an untouched cell as four ghost arms around a hub that turns solid with the first pipe', async () => {
+    const { wrapper } = setup();
+    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(4);
+    expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(true);
+    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(false);
+    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(true);
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(cellEl(wrapper, 5).find('.cap').exists()).toBe(true);
+    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
+  });
+
   it('renders a finished tile once all four arms are set', async () => {
     const { wrapper } = setup();
     expect(cellEl(wrapper, 5).attributes('data-view')).toBe('arms');
@@ -92,6 +107,18 @@ describe('BoardView', () => {
     expect(wrapper.findAll('[data-hit][data-cell="0"]')).toHaveLength(0);
     game.cycleArm(0, 0);
     expect(game.board[0]).toEqual({ kind: 'given', tile: 3 });
+  });
+
+  it('has no hit zones on a solved, locked board, and brings them back on reset', async () => {
+    const game = createGame(generate('easy', 'play-seed'));
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle) }, attachTo: document.body });
+    solve(game);
+    await wrapper.vm.$nextTick();
+    expect(game.locked).toBe(true);
+    expect(wrapper.findAll('[data-hit]')).toHaveLength(0);
+    game.reset();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('[data-hit]').length).toBeGreaterThan(0);
   });
 
   it('marks both arm ends of a mismatch, across the wrap too', async () => {

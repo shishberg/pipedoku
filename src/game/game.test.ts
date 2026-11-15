@@ -87,6 +87,15 @@ describe('createGame', () => {
       expect(heard).toBe(1);
     });
 
+    it('tells listeners which cell the solving edit changed', () => {
+      const g = createGame(puzzle);
+      const cells: number[] = [];
+      g.onSolved((cell) => cells.push(cell));
+      solve(g);
+      const last = puzzle.givens.map((x, i) => (x === null ? i : -1)).filter((i) => i >= 0).at(-1);
+      expect(cells).toEqual([last]);
+    });
+
     it('ignores every edit while locked', () => {
       const g = createGame(puzzle);
       solve(g);

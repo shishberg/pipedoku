@@ -4,7 +4,7 @@
 
 <style scoped>
 .frame {
-  width: min(100%, 560px);
+  width: var(--board, min(100%, 560px));
   background: var(--strip-bg);
   border: var(--border-width) solid var(--ink);
   border-radius: var(--radius-l);

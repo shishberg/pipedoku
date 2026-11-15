@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { AppShell, ConfirmIconButton, SegmentedButtons, ThemeToggle } from '@shishberg/ui';
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import BoardFrame from './components/BoardFrame.vue';
 import PlayArea from './components/PlayArea.vue';
+import Stage from './components/Stage.vue';
 import { TIER_IDS, type TierId } from './engine/tiers';
 import { createWorkerLoader, type PuzzleLoader } from './game/loader';
 import { createSession } from './game/session';
@@ -28,6 +29,14 @@ const onVisible = (): void => {
 onMounted(() => document.addEventListener('visibilitychange', onVisible));
 onUnmounted(() => document.removeEventListener('visibilitychange', onVisible));
 
+/** The tier whose win is playing on screen: its check mark waits for the celebration. */
+const celebrating = ref<TierId | null>(null);
+const checked = computed(() => session.solvedTiers.filter((t) => !(t === celebrating.value && t === session.tier)));
+watch(
+  () => session.tier,
+  () => (celebrating.value = null),
+);
+
 const tier = computed<TierId>({
   get: () => session.tier,
   set: (t) => session.select(t),
@@ -46,10 +55,20 @@ const tier = computed<TierId>({
       <ThemeToggle />
     </template>
     <template #header>
-      <SegmentedButtons v-model="tier" :options="tiers" label="Difficulty" :checked="session.solvedTiers" />
+      <SegmentedButtons v-model="tier" :options="tiers" label="Difficulty" :checked="checked" />
     </template>
-    <PlayArea v-if="session.current" :key="session.tier" :game="session.current" />
-    <BoardFrame v-else class="loading" :class="{ failed: session.failed }" data-loading />
+    <PlayArea
+      v-if="session.current"
+      :key="session.tier"
+      :game="session.current"
+      @solved="celebrating = session.tier"
+      @celebrate="celebrating = null"
+    />
+    <Stage v-else>
+      <template #board>
+        <BoardFrame class="loading" :class="{ failed: session.failed }" data-loading />
+      </template>
+    </Stage>
   </AppShell>
 </template>
 

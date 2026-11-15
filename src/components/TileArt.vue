@@ -5,8 +5,9 @@
  * for cells that are still being filled in.
  */
 import { computed } from 'vue';
+import { armStart as armStartFor, elbowTurns as elbowTurnsFor } from './tileGeometry';
 import { turn } from './turn';
-import { DIRS, hasArm, rotate, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
+import { DIRS, hasArm, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
 
 const props = defineProps<{ tile: Tile; draft?: boolean }>();
 
@@ -24,11 +25,9 @@ const kind = computed(() => (props.draft ? 'draft' : cls.value));
 const colour = computed(() => (props.draft ? 'var(--pipe-draft)' : COLOURS[cls.value]));
 const arms = computed<Dir[]>(() => DIRS.filter((d) => hasArm(props.tile, d)));
 const isElbow = computed(() => kind.value === 'L');
-const hasHub = computed(() => kind.value === 'draft' || kind.value === 'cross' || kind.value === 'T');
-/** Quarter turns that take the canonical north+east elbow to this tile. */
-const elbowTurns = computed(() => [0, 1, 2, 3].find((r) => rotate(3, r) === props.tile) ?? 0);
-/** Where each arm's body starts, measured from the top edge. Stubs end in a rounded cap short of the centre. */
-const armStart = computed(() => (kind.value === 'stub' ? 38 : 50));
+const hasHub = computed(() => (kind.value === 'draft' ? props.tile !== 0 : kind.value === 'cross' || kind.value === 'T'));
+const elbowTurns = computed(() => elbowTurnsFor(props.tile));
+const armStart = computed(() => armStartFor(kind.value));
 /** The centre collar lies across the pipe: quarter-turned for an east-west straight. */
 const centreTurns = computed(() => (hasArm(props.tile, 1) ? 1 : 0));
 </script>

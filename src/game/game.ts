@@ -47,8 +47,8 @@ export interface Game {
   placeTile(cell: number, tile: Tile): void;
   clearCell(cell: number): void;
   reset(): void;
-  /** Calls `listener` each time an edit solves the puzzle. Returns an unsubscribe function. */
-  onSolved(listener: () => void): () => void;
+  /** Calls `listener` with the edited cell each time an edit solves the puzzle. Returns an unsubscribe function. */
+  onSolved(listener: (cell: number) => void): () => void;
 }
 
 export interface GameOptions {
@@ -64,10 +64,10 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
   const solved = ref(options.solved ?? false);
   const validation = computed(() => validate(puzzle, board.value));
   const locked = computed(() => validation.value.solved);
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(cell: number) => void>();
   if (locked.value) solved.value = true;
 
-  function edit(change: (b: PlayerBoard) => PlayerBoard): void {
+  function edit(cell: number, change: (b: PlayerBoard) => PlayerBoard): void {
     if (locked.value) return;
     const next = change(board.value);
     if (next === board.value) return;
@@ -75,7 +75,7 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     const justSolved = locked.value;
     if (justSolved) solved.value = true;
     options.onChange?.({ board: next, solved: solved.value });
-    if (justSolved) for (const l of [...listeners]) l();
+    if (justSolved) for (const l of [...listeners]) l(cell);
   }
 
   return {
@@ -92,9 +92,9 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     get locked() {
       return locked.value;
     },
-    cycleArm: (cell, dir) => edit((b) => cycleArm(b, cell, dir)),
-    placeTile: (cell, tile) => edit((b) => placeTile(b, cell, tile)),
-    clearCell: (cell) => edit((b) => clearCell(b, cell)),
+    cycleArm: (cell, dir) => edit(cell, (b) => cycleArm(b, cell, dir)),
+    placeTile: (cell, tile) => edit(cell, (b) => placeTile(b, cell, tile)),
+    clearCell: (cell) => edit(cell, (b) => clearCell(b, cell)),
     reset() {
       board.value = initialBoard(puzzle);
       options.onChange?.({ board: board.value, solved: solved.value });

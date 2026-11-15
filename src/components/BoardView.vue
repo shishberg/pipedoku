@@ -1,13 +1,26 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
 import type { Game } from '../game/game';
+import { getModel } from '../engine/model';
 import { DIRS, type Dir, type Tile } from '../engine/tiles';
 import type { PlayerCell } from '../engine/validate';
 import BoardFrame from './BoardFrame.vue';
-import CellView, { type CellFlag } from './CellView.vue';
+import CellView, { type CellFlag, type CellWin } from './CellView.vue';
+import type { WinView } from '../game/water';
 import { CELL } from './placement';
 
-const props = withDefaults(defineProps<{ game: Game; /** The hotbar's tile order: key 1 places the first. */ tiles: readonly Tile[]; armed?: Tile | null; hover?: number | null }>(), { armed: null, hover: null });
+const props = withDefaults(
+  defineProps<{
+    game: Game;
+    /** The hotbar's tile order: key 1 places the first. */
+    tiles: readonly Tile[];
+    armed?: Tile | null;
+    hover?: number | null;
+    /** Set while the board is solved: draws the water, and the win animation when it says to. */
+    win?: WinView | null;
+  }>(),
+  { armed: null, hover: null, win: null },
+);
 const emit = defineEmits<{ press: [event: PointerEvent, cell: number] }>();
 
 /** Depth of the wrap strip, a third of a cell. */
@@ -16,12 +29,6 @@ const DIR_NAMES = ['north', 'east', 'south', 'west'];
 const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
 /** Triangles from the cell centre to each edge, in N, E, S, W order. */
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
-const STEP: readonly (readonly [number, number])[] = [
-  [0, -1],
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete 1 2 3 4 5 6 7 8 9';
 
@@ -76,6 +83,23 @@ const marks = computed(() => {
   }
   return { mismatches, flags };
 });
+const cellWins = computed<(CellWin | null)[]>(() => {
+  const w = props.win;
+  const n = size.value;
+  return props.game.board.map((_, i) => {
+    if (!w) return null;
+    const t = w.timeline;
+    const motion = w.animate && !t.reduced;
+    return {
+      animate: w.animate,
+      step: motion ? t.step : 0,
+      delay: motion ? Math.max(w.wave.dist[i]!, 0) * t.step : 0,
+      entry: w.wave.entry[i] ?? null,
+      ripple: w.ripples[i] ?? null,
+      bounce: motion ? { delay: t.bounceStart + ((i % n) + Math.floor(i / n)) * t.stagger, duration: t.bounceDuration } : null,
+    };
+  });
+});
 const none: readonly Dir[] = [];
 const noFlags: readonly CellFlag[] = [];
 
@@ -90,11 +114,7 @@ const root = ref<HTMLElement | null>(null);
 const focused = ref(0);
 
 function moveFocus(from: number, dir: Dir): void {
-  const n = size.value;
-  const [dx, dy] = STEP[dir]!;
-  const col = (((from % n) + dx) % n + n) % n;
-  const row = ((Math.floor(from / n) + dy) % n + n) % n;
-  focused.value = row * n + col;
+  focused.value = getModel(size.value, props.game.puzzle.tiles).neighbour[from * 4 + dir]!;
   root.value?.querySelector<HTMLElement>(`[data-gridcell="${focused.value}"]`)?.focus();
 }
 
@@ -151,6 +171,7 @@ function tap(cell: number, dir: Dir): void {
             :mismatches="marks.mismatches.get(i) ?? none"
             :flags="marks.flags.get(i) ?? noFlags"
             :stripe="stripeId"
+            :win="cellWins[i]"
           />
         </g>
         <rect x="0" y="0" :width="span" :height="span" class="edge" pointer-events="none" />
@@ -179,7 +200,7 @@ function tap(cell: number, dir: Dir): void {
               @focus="focused = (row - 1) * size + col - 1"
               @keydown="onKeydown($event, (row - 1) * size + col - 1)"
             >
-              <template v-if="game.board[(row - 1) * size + col - 1]!.kind === 'arms'">
+              <template v-if="!game.locked && game.board[(row - 1) * size + col - 1]!.kind === 'arms'">
                 <polygon
                   v-for="d in DIRS"
                   :key="d"

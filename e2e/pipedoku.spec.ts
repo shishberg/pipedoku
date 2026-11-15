@@ -126,7 +126,7 @@ test.describe('desktop', () => {
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
     const solved = await cell(page, open[0]!).innerHTML();
     await slot(page, (order.indexOf(puzzle.solution[open[0]!]!) + 1) % order.length).click();
-    await hit(page, open[0]!).click();
+    await expect(hit(page, open[0]!)).toHaveCount(0);
     expect(await cell(page, open[0]!).innerHTML()).toBe(solved);
     await page.reload();
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
@@ -136,6 +136,50 @@ test.describe('desktop', () => {
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
   });
 });
+
+const VIEWPORTS: [string, number, number][] = [
+  ['laptop 1280x800', 1280, 800],
+  ['laptop 1440x900', 1440, 900],
+  ['iPhone SE 375x667', 375, 667],
+  ['phone 390x844', 390, 844],
+  ['phone 430x932', 430, 932],
+  ['landscape phone 844x390', 844, 390],
+];
+
+for (const [name, width, height] of VIEWPORTS) {
+  test.describe(name, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const tier of ['easy', 'expert']) {
+      test(`${tier}: title, board and hotbar fit without scrolling`, async ({ page }) => {
+        await page.goto('/');
+        await page.locator(`[data-value="${tier}"]`).click();
+        await expect(page.locator('[data-slot]').first()).toBeVisible();
+        const m = await page.evaluate(() => {
+          const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+          const hotbar = rect('[role="toolbar"]');
+          const board = rect('[data-board]');
+          return {
+            hotbarBottom: hotbar.bottom,
+            hotbarRight: hotbar.right,
+            boardBottom: board.bottom,
+            titleTop: rect('h1').top,
+            scrollW: document.documentElement.scrollWidth,
+            scrollH: document.documentElement.scrollHeight,
+            w: window.innerWidth,
+            h: window.innerHeight,
+          };
+        });
+        expect(m.hotbarBottom).toBeLessThanOrEqual(m.h);
+        expect(m.boardBottom).toBeLessThanOrEqual(m.h);
+        expect(m.hotbarRight).toBeLessThanOrEqual(m.w);
+        expect(m.titleTop).toBeGreaterThanOrEqual(0);
+        expect(m.scrollW).toBeLessThanOrEqual(m.w);
+        expect(m.scrollH).toBeLessThanOrEqual(m.h);
+      });
+    }
+  });
+}
 
 for (const width of [320, 375]) {
   test.describe(`${width}px wide`, () => {
@@ -157,6 +201,54 @@ for (const width of [320, 375]) {
     });
   });
 }
+
+test.describe('win', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  async function solve(page: import('@playwright/test').Page): Promise<number[]> {
+    const puzzle = await savedPuzzle(page);
+    const open = openCells(puzzle);
+    const order = await page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
+    for (const i of open) {
+      const wanted = slot(page, order.indexOf(puzzle.solution[i]!));
+      if ((await wanted.getAttribute('aria-pressed')) !== 'true') await wanted.click();
+      await hit(page, i).click();
+    }
+    return open;
+  }
+
+  test('water flows, tiles bounce, then the check and confetti arrive', async ({ page }) => {
+    await page.goto('/');
+    await solve(page);
+    await expect(page.locator('[data-water][data-mode="animate"]').first()).toBeAttached();
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toHaveCount(0);
+    await expect(page.locator('[data-piece]').first()).toBeAttached({ timeout: 4000 });
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
+  });
+
+  test('a solved board shown after a reload is finished water with no animation', async ({ page }) => {
+    await page.goto('/');
+    await solve(page);
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible({ timeout: 4000 });
+    await page.reload();
+    await board(page).waitFor();
+    await expect(page.locator('[data-water]').first()).toBeAttached();
+    await expect(page.locator('[data-water][data-mode="animate"]')).toHaveCount(0);
+    await expect(page.locator('[data-piece]')).toHaveCount(0);
+  });
+
+  test.describe('reduced motion', () => {
+    test.use({ reducedMotion: 'reduce' });
+
+    test('shows the water-filled board and the check without bounce or confetti', async ({ page }) => {
+      await page.goto('/');
+      await solve(page);
+      await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible({ timeout: 2000 });
+      await expect(page.locator('.bounce')).toHaveCount(0);
+      expect(await page.locator('[data-piece]').first().evaluate((el) => getComputedStyle(el).display)).toBe('none');
+    });
+  });
+});
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
