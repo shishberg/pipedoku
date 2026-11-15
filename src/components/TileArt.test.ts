@@ -1,0 +1,43 @@
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+import TileArt from './TileArt.vue';
+
+const mountArt = (tile: number, draft = false) =>
+  mount({ components: { TileArt }, template: '<svg><TileArt :tile="tile" :draft="draft" /></svg>', data: () => ({ tile, draft }) });
+
+describe('TileArt', () => {
+  it('labels the drawing with its tile class and value', () => {
+    const cases: [number, string][] = [
+      [0, 'empty'],
+      [15, 'cross'],
+      [5, 'straight'],
+      [10, 'straight'],
+      [1, 'stub'],
+      [3, 'L'],
+      [7, 'T'],
+    ];
+    for (const [tile, cls] of cases) {
+      const g = mountArt(tile).find('[data-tile]');
+      expect(g.attributes('data-tile')).toBe(String(tile));
+      expect(g.attributes('data-class')).toBe(cls);
+    }
+  });
+
+  it('draws a collar on each arm edge of a finished tile', () => {
+    expect(mountArt(7).findAll('[data-collar]').map((c) => c.attributes('data-collar'))).toEqual(['0', '1', '2']);
+    expect(mountArt(0).findAll('[data-collar]')).toHaveLength(0);
+  });
+
+  it('draft mode draws plain arms and a hub whatever the arm shape', () => {
+    const g = mountArt(3, true).find('[data-tile]');
+    expect(g.attributes('data-class')).toBe('draft');
+    expect(g.find('[data-hub]').exists()).toBe(true);
+  });
+
+  it('turns the straight centre collar to lie across the pipe, east-west as well as north-south', () => {
+    const turnOf = (tile: number) => mountArt(tile).find('[data-centre-collar]').attributes('transform');
+    expect(turnOf(5)).toBe('rotate(0 50 50)');
+    expect(turnOf(10)).toBe('rotate(90 50 50)');
+    expect(mountArt(3).find('[data-centre-collar]').exists()).toBe(false);
+  });
+});
