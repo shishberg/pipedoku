@@ -8,7 +8,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "bench": "tsx bench/bench.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "screenshot": "tsx scripts/screenshot.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

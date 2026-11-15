@@ -25,6 +25,7 @@
     "src",
     "bench",
     "e2e",
+    "scripts",
     "playwright.config.ts",
     "vite.config.ts",
     "vitest.config.ts"
