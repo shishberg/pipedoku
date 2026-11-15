@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue';
 import type { Game } from '../game/game';
-import { DIRS, type Dir } from '../engine/tiles';
+import { DIRS, type Dir, type Tile } from '../engine/tiles';
 import type { PlayerCell } from '../engine/validate';
 import BoardFrame from './BoardFrame.vue';
 import CellView, { type CellFlag } from './CellView.vue';
+import { CELL } from './placement';
 
-const props = defineProps<{ game: Game }>();
+const props = withDefaults(defineProps<{ game: Game; /** The hotbar's tile order: key 1 places the first. */ tiles: readonly Tile[]; armed?: Tile | null; hover?: number | null }>(), { armed: null, hover: null });
+const emit = defineEmits<{ press: [event: PointerEvent, cell: number] }>();
 
-const CELL = 100;
 /** Depth of the wrap strip, a third of a cell. */
 const STRIP = 34;
 const DIR_NAMES = ['north', 'east', 'south', 'west'];
@@ -22,7 +23,7 @@ const STEP: readonly (readonly [number, number])[] = [
   [-1, 0],
 ];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
-const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete';
+const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete 1 2 3 4 5 6 7 8 9';
 
 const uid = useId();
 const stripeId = `${uid}-stripe`;
@@ -31,6 +32,14 @@ const cellId = (i: number): string => `${uid}-cell${i}`;
 
 const size = computed(() => props.game.puzzle.size);
 const span = computed(() => size.value * CELL);
+const gridBox = computed(() => `0 0 ${span.value} ${span.value}`);
+/** Where the cells sit inside the strip-padded picture: the hit layer's box, in percent of the picture. */
+const hitBox = computed(() => {
+  const total = span.value + 2 * STRIP;
+  const edge = `${(STRIP / total) * 100}%`;
+  const side = `${(span.value / total) * 100}%`;
+  return { left: edge, top: edge, width: side, height: side };
+});
 const viewBox = computed(() => `${-STRIP} ${-STRIP} ${span.value + 2 * STRIP} ${span.value + 2 * STRIP}`);
 const origin = (i: number): string => `translate(${(i % size.value) * CELL} ${Math.floor(i / size.value) * CELL})`;
 
@@ -99,87 +108,123 @@ function onKeydown(e: KeyboardEvent, i: number): void {
   } else if (e.key === 'Backspace' || e.key === 'Delete') {
     e.preventDefault();
     props.game.clearCell(i);
+  } else if (/^[1-9]$/.test(e.key)) {
+    const tile = props.tiles[Number(e.key) - 1];
+    if (tile !== undefined) {
+      e.preventDefault();
+      props.game.placeTile(i, tile);
+    }
   }
+}
+
+function tap(cell: number, dir: Dir): void {
+  if (props.armed === null) props.game.cycleArm(cell, dir);
+  else props.game.placeTile(cell, props.armed);
 }
 </script>
 
 <template>
   <BoardFrame data-board>
-    <svg ref="root" :viewBox="viewBox" class="svg" role="grid" aria-label="Pipedoku board" :aria-keyshortcuts="SHORTCUTS">
-      <defs>
-        <pattern :id="stripeId" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-          <rect width="8" height="8" fill="var(--danger)" />
-          <rect width="4" height="8" fill="#fff" />
-        </pattern>
-        <clipPath :id="clipId">
-          <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" />
-        </clipPath>
-      </defs>
-      <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" class="strip" />
-      <g data-wrap :clip-path="`url(#${clipId})`" opacity="0.4" pointer-events="none" aria-hidden="true">
-        <use v-for="c in wrapCopies" :key="c.key" :href="`#${cellId(c.i)}`" :x="c.x" :y="c.y" />
-      </g>
-      <g data-art>
-        <CellView
-          v-for="(cell, i) in game.board"
-          :id="cellId(i)"
-          :key="i"
-          :transform="origin(i)"
-          :index="i"
-          :cell="cell"
-          :mismatches="marks.mismatches.get(i) ?? none"
-          :flags="marks.flags.get(i) ?? noFlags"
-          :stripe="stripeId"
-        />
-      </g>
-      <rect x="0" y="0" :width="span" :height="span" class="edge" pointer-events="none" />
-      <g class="hits" role="presentation">
-        <g v-for="row in size" :key="row" role="row">
-          <g
-            v-for="col in size"
-            :key="col"
-            :data-gridcell="(row - 1) * size + col - 1"
-            :transform="origin((row - 1) * size + col - 1)"
-            role="gridcell"
-            :aria-label="cellLabel((row - 1) * size + col - 1, game.board[(row - 1) * size + col - 1]!)"
-            :tabindex="focused === (row - 1) * size + col - 1 ? 0 : -1"
-            class="cell"
-            @focus="focused = (row - 1) * size + col - 1"
-            @keydown="onKeydown($event, (row - 1) * size + col - 1)"
-          >
-            <template v-if="game.board[(row - 1) * size + col - 1]!.kind === 'arms'">
-              <polygon
-                v-for="d in DIRS"
-                :key="d"
-                :points="ZONES[d]"
-                data-hit
-                :data-cell="(row - 1) * size + col - 1"
-                :data-dir="d"
-                aria-hidden="true"
-                class="hit"
-                @click="game.cycleArm((row - 1) * size + col - 1, d)"
-              />
-            </template>
-            <g data-focus-ring class="ring" pointer-events="none">
-              <rect x="4" y="4" width="92" height="92" rx="10" class="ring-back" />
-              <rect x="4" y="4" width="92" height="92" rx="10" class="ring-front" />
+    <div class="stack">
+      <svg :viewBox="viewBox" class="art" aria-hidden="true">
+        <defs>
+          <pattern :id="stripeId" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width="8" height="8" fill="var(--danger)" />
+            <rect width="4" height="8" fill="#fff" />
+          </pattern>
+          <clipPath :id="clipId">
+            <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" />
+          </clipPath>
+        </defs>
+        <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" class="strip" />
+        <g data-wrap :clip-path="`url(#${clipId})`" opacity="0.4" pointer-events="none" aria-hidden="true">
+          <use v-for="c in wrapCopies" :key="c.key" :href="`#${cellId(c.i)}`" :x="c.x" :y="c.y" />
+        </g>
+        <g data-art>
+          <CellView
+            v-for="(cell, i) in game.board"
+            :id="cellId(i)"
+            :key="i"
+            :transform="origin(i)"
+            :index="i"
+            :cell="cell"
+            :mismatches="marks.mismatches.get(i) ?? none"
+            :flags="marks.flags.get(i) ?? noFlags"
+            :stripe="stripeId"
+          />
+        </g>
+        <rect x="0" y="0" :width="span" :height="span" class="edge" pointer-events="none" />
+        <rect v-if="hover !== null" data-drop-target :transform="origin(hover)" x="3" y="3" width="94" height="94" rx="10" class="drop" pointer-events="none" />
+      </svg>
+      <svg
+        ref="root"
+        :viewBox="gridBox"
+        class="grid"
+        :style="hitBox"
+        role="grid"
+        aria-label="Pipedoku board"
+        :aria-keyshortcuts="SHORTCUTS"
+      >
+        <g class="hits" role="presentation">
+          <g v-for="row in size" :key="row" role="row">
+            <g
+              v-for="col in size"
+              :key="col"
+              :data-gridcell="(row - 1) * size + col - 1"
+              :transform="origin((row - 1) * size + col - 1)"
+              role="gridcell"
+              :aria-label="cellLabel((row - 1) * size + col - 1, game.board[(row - 1) * size + col - 1]!)"
+              :tabindex="focused === (row - 1) * size + col - 1 ? 0 : -1"
+              class="cell"
+              @focus="focused = (row - 1) * size + col - 1"
+              @keydown="onKeydown($event, (row - 1) * size + col - 1)"
+            >
+              <template v-if="game.board[(row - 1) * size + col - 1]!.kind === 'arms'">
+                <polygon
+                  v-for="d in DIRS"
+                  :key="d"
+                  :points="ZONES[d]"
+                  data-hit
+                  :data-cell="(row - 1) * size + col - 1"
+                  :data-dir="d"
+                  aria-hidden="true"
+                  class="hit"
+                  @pointerdown="emit('press', $event, (row - 1) * size + col - 1)"
+                  @click="tap((row - 1) * size + col - 1, d)"
+                />
+              </template>
+              <g data-focus-ring class="ring" pointer-events="none">
+                <rect x="4" y="4" width="92" height="92" rx="10" class="ring-back" />
+                <rect x="4" y="4" width="92" height="92" rx="10" class="ring-front" />
+              </g>
             </g>
           </g>
         </g>
-      </g>
-    </svg>
+      </svg>
+    </div>
   </BoardFrame>
 </template>
 
 <style scoped>
-.svg {
+.stack {
+  position: relative;
+}
+.art,
+.grid {
   display: block;
-  width: 100%;
-  height: auto;
-  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+.art {
+  width: 100%;
+  height: auto;
+  touch-action: manipulation;
+}
+/* The hit layer is its own outermost svg because browsers apply touch-action to it, not to shapes inside it. */
+.grid {
+  position: absolute;
+  touch-action: none;
 }
 .strip {
   fill: var(--strip-bg);
@@ -191,6 +236,12 @@ function onKeydown(e: KeyboardEvent, i: number): void {
 }
 .cell {
   outline: none;
+}
+.drop {
+  fill: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke: var(--ink);
+  stroke-width: 6;
+  stroke-dasharray: 12 8;
 }
 .ring {
   opacity: 0;

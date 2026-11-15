@@ -1,4 +1,4 @@
-import { computed, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/generator';
 import { armsFromTile, validate, type Arm, type ArmQuad, type PlayerBoard, type PlayerCell, type Validation } from '../engine/validate';
 import type { Dir, Tile } from '../engine/tiles';
@@ -39,16 +39,45 @@ export interface Game {
   readonly puzzle: Puzzle;
   readonly board: PlayerBoard;
   readonly validation: Validation;
+  /** True once the puzzle has been solved today. Stays true after a reset. */
+  readonly solved: boolean;
+  /** True while the board is a solution: no edits are accepted until `reset`. */
+  readonly locked: boolean;
   cycleArm(cell: number, dir: Dir): void;
   placeTile(cell: number, tile: Tile): void;
   clearCell(cell: number): void;
   reset(): void;
+  /** Calls `listener` each time an edit solves the puzzle. Returns an unsubscribe function. */
+  onSolved(listener: () => void): () => void;
+}
+
+export interface GameOptions {
+  board?: PlayerBoard;
+  solved?: boolean;
+  /** Called after every change to the board or the solved flag. */
+  onChange?: (state: { board: PlayerBoard; solved: boolean }) => void;
 }
 
 /** The one owner of a puzzle's player board. Boards are immutable values, so every edit swaps the whole board. */
-export function createGame(puzzle: Puzzle): Game {
-  const board = shallowRef<PlayerBoard>(initialBoard(puzzle));
+export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
+  const board = shallowRef<PlayerBoard>(options.board ?? initialBoard(puzzle));
+  const solved = ref(options.solved ?? false);
   const validation = computed(() => validate(puzzle, board.value));
+  const locked = computed(() => validation.value.solved);
+  const listeners = new Set<() => void>();
+  if (locked.value) solved.value = true;
+
+  function edit(change: (b: PlayerBoard) => PlayerBoard): void {
+    if (locked.value) return;
+    const next = change(board.value);
+    if (next === board.value) return;
+    board.value = next;
+    const justSolved = locked.value;
+    if (justSolved) solved.value = true;
+    options.onChange?.({ board: next, solved: solved.value });
+    if (justSolved) for (const l of [...listeners]) l();
+  }
+
   return {
     puzzle,
     get board() {
@@ -57,9 +86,22 @@ export function createGame(puzzle: Puzzle): Game {
     get validation() {
       return validation.value;
     },
-    cycleArm: (cell, dir) => (board.value = cycleArm(board.value, cell, dir)),
-    placeTile: (cell, tile) => (board.value = placeTile(board.value, cell, tile)),
-    clearCell: (cell) => (board.value = clearCell(board.value, cell)),
-    reset: () => (board.value = initialBoard(puzzle)),
+    get solved() {
+      return solved.value;
+    },
+    get locked() {
+      return locked.value;
+    },
+    cycleArm: (cell, dir) => edit((b) => cycleArm(b, cell, dir)),
+    placeTile: (cell, tile) => edit((b) => placeTile(b, cell, tile)),
+    clearCell: (cell) => edit((b) => clearCell(b, cell)),
+    reset() {
+      board.value = initialBoard(puzzle);
+      options.onChange?.({ board: board.value, solved: solved.value });
+    },
+    onSolved(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
   };
 }

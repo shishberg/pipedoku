@@ -11,5 +11,6 @@
   box-shadow: var(--shadow-big);
   overflow: hidden;
   line-height: 0;
+  touch-action: manipulation;
 }
 </style>

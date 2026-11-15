@@ -1,0 +1,228 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from './App.vue';
+import { hotbarTiles, TOUCH_LIFT } from './components/placement';
+import { generate, localDateString } from './engine/generator';
+import { createStore, type Store } from './game/storage';
+import { memoryBackend } from './game/testing';
+
+const puzzle = generate('easy', 'play-seed');
+const open = puzzle.givens.flatMap((g, i) => (g === null ? [i] : []));
+const tiles = hotbarTiles(puzzle);
+
+const DAY = localDateString(new Date(2030, 0, 2));
+const today = () => DAY;
+
+const start = async (store: Store = createStore(memoryBackend())) => {
+  const wrapper = mount(App, { props: { loader: { load: async () => puzzle }, store, today }, attachTo: document.body });
+  await flushPromises();
+  return { wrapper, store };
+};
+const slot = (w: VueWrapper, i: number) => w.find(`[data-slot="${i}"]`);
+const hit = (w: VueWrapper, cell: number, dir = 0) => w.find(`[data-hit][data-cell="${cell}"][data-dir="${dir}"]`);
+const armsOf = (w: VueWrapper, cell: number) =>
+  w.findAll(`[data-art] [data-cell="${cell}"] [data-arm]`).map((a) => a.attributes('data-state'));
+const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  vi.useRealTimers();
+});
+
+describe('hotbar', () => {
+  it('has one finished-tile slot per allowed tile', async () => {
+    const { wrapper } = await start();
+    const slots = wrapper.findAll('[data-slot]');
+    expect(slots).toHaveLength(puzzle.tiles.length);
+    expect(slots.map((s) => Number(s.find('[data-tile]').attributes('data-tile')))).toEqual(tiles);
+  });
+});
+
+describe('tap to place', () => {
+  it('places the selected tile on a tapped cell and keeps the selection for more', async () => {
+    const { wrapper } = await start();
+    await slot(wrapper, 2).trigger('click');
+    expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
+    await hit(wrapper, open[0]!).trigger('click');
+    await hit(wrapper, open[1]!).trigger('click');
+    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"]`).attributes('data-view')).toBe('tile');
+    expect(wrapper.find(`[data-art] [data-cell="${open[1]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
+    expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
+  });
+
+  it('cycles arms again after the selected slot is tapped a second time', async () => {
+    const { wrapper } = await start();
+    await slot(wrapper, 0).trigger('click');
+    await slot(wrapper, 0).trigger('click');
+    await hit(wrapper, open[0]!).trigger('click');
+    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+  });
+
+  it('deselects on Escape', async () => {
+    const { wrapper } = await start();
+    await slot(wrapper, 1).trigger('click');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    expect(slot(wrapper, 1).attributes('aria-pressed')).toBe('false');
+    await hit(wrapper, open[0]!).trigger('click');
+    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+  });
+
+  it('never places on a given', async () => {
+    const { wrapper } = await start();
+    await slot(wrapper, 0).trigger('click');
+    const given = puzzle.givens.findIndex((g) => g !== null);
+    expect(wrapper.find(`[data-hit][data-cell="${given}"]`).exists()).toBe(false);
+  });
+
+  it('places the numbered hotbar tile from the keyboard', async () => {
+    const { wrapper } = await start();
+    await wrapper.find(`[data-gridcell="${open[0]}"]`).trigger('keydown', { key: '3' });
+    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
+  });
+});
+
+describe('reset', () => {
+  it('needs a second tap within 3 seconds', async () => {
+    const { wrapper } = await start();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const reset = wrapper.find('[data-reset]');
+    await hit(wrapper, open[0]!).trigger('click');
+    await reset.trigger('click');
+    expect(reset.attributes('data-armed')).toBe('true');
+    expect(armsOf(wrapper, open[0]!)).not.toEqual(ghosts);
+    vi.advanceTimersByTime(3000);
+    await flushPromises();
+    await reset.trigger('click');
+    expect(armsOf(wrapper, open[0]!)).not.toEqual(ghosts);
+    await reset.trigger('click');
+    expect(armsOf(wrapper, open[0]!)).toEqual(ghosts);
+  });
+});
+
+describe('persistence', () => {
+  it('restores progress on reload without asking the loader for a puzzle', async () => {
+    const store = createStore(memoryBackend());
+    const first = await start(store);
+    await hit(first.wrapper, open[0]!).trigger('click');
+    first.wrapper.unmount();
+    const load = vi.fn(async () => puzzle);
+    const wrapper = mount(App, { props: { loader: { load }, store, today }, attachTo: document.body });
+    await flushPromises();
+    expect(load).not.toHaveBeenCalled();
+    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+  });
+
+  it('opens on the tier that was last selected', async () => {
+    const store = createStore(memoryBackend());
+    const first = await start(store);
+    await first.wrapper.find('[data-value="hard"]').trigger('click');
+    first.wrapper.unmount();
+    const { wrapper } = await start(store);
+    expect(wrapper.find('[data-value="hard"]').attributes('aria-pressed')).toBe('true');
+  });
+});
+
+describe('solving', () => {
+  const solveByTapping = async (wrapper: VueWrapper) => {
+    for (const cell of open) {
+      const wanted = slot(wrapper, tiles.indexOf(puzzle.solution[cell]!));
+      if (wanted.attributes('aria-pressed') !== 'true') await wanted.trigger('click');
+      await hit(wrapper, cell).trigger('click');
+    }
+  };
+
+  it('marks the tier, records it, and locks the board', async () => {
+    const { wrapper, store } = await start();
+    expect(wrapper.find('[data-badge]').exists()).toBe(false);
+    await solveByTapping(wrapper);
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
+    expect(store.load(DAY, 'easy')?.solved).toBe(true);
+    const cell = open[0]!;
+    const before = wrapper.find(`[data-art] [data-cell="${cell}"]`).html();
+    await slot(wrapper, (tiles.indexOf(puzzle.solution[cell]!) + 1) % tiles.length).trigger('click');
+    await hit(wrapper, cell).trigger('click');
+    expect(wrapper.find(`[data-art] [data-cell="${cell}"]`).html()).toBe(before);
+  });
+
+  it('unlocks on reset and keeps the check for the day', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { wrapper } = await start();
+    await solveByTapping(wrapper);
+    const reset = wrapper.find('[data-reset]');
+    await reset.trigger('click');
+    await reset.trigger('click');
+    expect(armsOf(wrapper, open[0]!)).toEqual(ghosts);
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    await hit(wrapper, open[0]!, 1).trigger('click');
+    expect(armsOf(wrapper, open[0]!)).toEqual(['ghost', 'pipe', 'ghost', 'ghost']);
+  });
+
+  it('shows a saved solved tier as checked after a reload', async () => {
+    const store = createStore(memoryBackend());
+    const first = await start(store);
+    await solveByTapping(first.wrapper);
+    first.wrapper.unmount();
+    const { wrapper } = await start(store);
+    expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
+  });
+});
+
+describe('pointer drags', () => {
+  const pointer = (type: string, x: number, y: number, pointerType = 'touch') =>
+    new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType, clientX: x, clientY: y });
+
+  /** Every point reports the board, except those above the viewport top. */
+  const stubElementFromPoint = (wrapper: VueWrapper, cell: number) => {
+    const target = wrapper.find(`[data-gridcell="${cell}"]`).element;
+    const calls: [number, number][] = [];
+    document.elementFromPoint = (x: number, y: number) => {
+      calls.push([x, y]);
+      return y < 0 ? document.body : target;
+    };
+    return calls;
+  };
+
+  const place = async (wrapper: VueWrapper, cell: number) => {
+    await slot(wrapper, 0).trigger('click');
+    await hit(wrapper, cell).trigger('click');
+    await slot(wrapper, 0).trigger('click');
+    expect(wrapper.find(`[data-art] [data-cell="${cell}"]`).attributes('data-view')).toBe('tile');
+  };
+
+  it('releasing a touch drag of a placed cell over the board, near the top edge, keeps the tile', async () => {
+    const { wrapper } = await start();
+    await place(wrapper, open[0]!);
+    stubElementFromPoint(wrapper, open[0]!);
+    hit(wrapper, open[0]!).element.dispatchEvent(pointer('pointerdown', 100, 100));
+    window.dispatchEvent(pointer('pointermove', 100, 130));
+    window.dispatchEvent(pointer('pointermove', 100, TOUCH_LIFT - 20));
+    window.dispatchEvent(pointer('pointerup', 100, TOUCH_LIFT - 20));
+    await flushPromises();
+    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"]`).attributes('data-view')).toBe('tile');
+  });
+
+  it('aims a touch drag of a hotbar slot above the finger', async () => {
+    const { wrapper } = await start();
+    const calls = stubElementFromPoint(wrapper, open[0]!);
+    slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    window.dispatchEvent(pointer('pointerup', 100, 300));
+    expect(calls.at(-1)).toEqual([100, 300 - TOUCH_LIFT]);
+  });
+
+  it('sizes the drag preview from the board width, not from the first cell', async () => {
+    const { wrapper } = await start();
+    const svg = wrapper.find('[data-board] [data-art]').element.closest('svg')!;
+    const span = svg.getAttribute('viewBox')!.split(' ').map(Number)[2]!;
+    svg.getBoundingClientRect = () => ({ width: span, height: span, x: 0, y: 0, top: 0, left: 0, right: span, bottom: span, toJSON: () => ({}) });
+    wrapper.find('[data-gridcell="0"]').element.getBoundingClientRect = () => ({ width: 1 }) as DOMRect;
+    stubElementFromPoint(wrapper, open[0]!);
+    slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    await flushPromises();
+    expect(wrapper.find('[data-drag-preview]').attributes('style')).toContain('width: 100px');
+  });
+});

@@ -15,6 +15,7 @@ export default defineConfig({
         plugins: [vue()],
         test: {
           name: 'app',
+          setupFiles: ['src/test-setup.ts'],
           environment: 'happy-dom',
           include: ['src/**/*.test.ts'],
           exclude: ['src/engine/**'],

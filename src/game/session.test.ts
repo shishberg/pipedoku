@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import type { PuzzleLoader } from './loader';
 import { createSession } from './session';
-import { smallPuzzle } from './testing';
+import { generate } from '../engine/generator';
+import { createGame } from './game';
+import { createStore } from './storage';
+import { memoryBackend, smallPuzzle, solve, throwingBackend } from './testing';
+
+const store = () => createStore(memoryBackend());
 
 function manualLoader() {
   const pending: { tier: string; date: string; resolve: (p: ReturnType<typeof smallPuzzle>) => void; reject: (e: Error) => void }[] = [];
@@ -22,7 +27,7 @@ const flush = async () => {
 describe('createSession', () => {
   it('loads the selected tier with the local date and exposes its game', async () => {
     const { loader, pending } = manualLoader();
-    const s = createSession(loader, () => '2026-11-16');
+    const s = createSession(loader, () => '2026-11-16', store());
     s.select('easy');
     expect(s.current).toBeNull();
     expect(pending[0]).toMatchObject({ tier: 'easy', date: '2026-11-16' });
@@ -33,7 +38,7 @@ describe('createSession', () => {
 
   it('keeps in-progress boards while switching tiers and does not reload them', async () => {
     const { loader, pending } = manualLoader();
-    const s = createSession(loader, () => '2026-11-16');
+    const s = createSession(loader, () => '2026-11-16', store());
     s.select('easy');
     pending[0]!.resolve(smallPuzzle());
     await flush();
@@ -50,7 +55,7 @@ describe('createSession', () => {
 
   it('ignores a late reply for a tier that is no longer selected, but keeps it for later', async () => {
     const { loader, pending } = manualLoader();
-    const s = createSession(loader, () => '2026-11-16');
+    const s = createSession(loader, () => '2026-11-16', store());
     s.select('easy');
     s.select('hard');
     pending[0]!.resolve(smallPuzzle());
@@ -62,7 +67,7 @@ describe('createSession', () => {
 
   it('reports a failure and retries when the tier is selected again', async () => {
     const { loader, pending } = manualLoader();
-    const s = createSession(loader, () => '2026-11-16');
+    const s = createSession(loader, () => '2026-11-16', store());
     s.select('easy');
     pending[0]!.reject(new Error('x'));
     await flush();
@@ -75,7 +80,7 @@ describe('createSession', () => {
   it('drops the old day and loads the new one on select after midnight', async () => {
     const { loader, pending } = manualLoader();
     let day = '2026-11-16';
-    const s = createSession(loader, () => day);
+    const s = createSession(loader, () => day, store());
     s.select('easy');
     pending[0]!.resolve(smallPuzzle());
     await flush();
@@ -93,7 +98,7 @@ describe('createSession', () => {
   it('reloads the selected tier when the page becomes visible on a new day, and not otherwise', async () => {
     const { loader, pending } = manualLoader();
     let day = '2026-11-16';
-    const s = createSession(loader, () => day);
+    const s = createSession(loader, () => day, store());
     s.select('easy');
     pending[0]!.resolve(smallPuzzle());
     await flush();
@@ -110,7 +115,7 @@ describe('createSession', () => {
   it('ignores a reply that was requested for a previous day', async () => {
     const { loader, pending } = manualLoader();
     let day = '2026-11-16';
-    const s = createSession(loader, () => day);
+    const s = createSession(loader, () => day, store());
     s.select('easy');
     day = '2026-11-17';
     s.refresh();
@@ -120,5 +125,82 @@ describe('createSession', () => {
     pending[1]!.resolve(smallPuzzle());
     await flush();
     expect(s.current).not.toBeNull();
+  });
+
+  describe('persistence', () => {
+    const date = '2026-11-16';
+    const easy = generate('easy', 'session-persist');
+    const open = easy.givens.findIndex((g) => g === null);
+
+    it('saves the puzzle when it loads and the board on every change', async () => {
+      const backend = memoryBackend();
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(backend));
+      s.select('easy');
+      pending[0]!.resolve(easy);
+      await flush();
+      expect(createStore(backend).load(date, 'easy')?.puzzle).toEqual(easy);
+      s.current!.cycleArm(open, 0);
+      const saved = createStore(backend).load(date, 'easy')!;
+      expect(saved.board[open]).toEqual({ kind: 'arms', arms: ['pipe', 'ghost', 'ghost', 'ghost'] });
+    });
+
+    it('restores saved progress without calling the loader', () => {
+      const backend = memoryBackend();
+      createStore(backend).save(date, 'easy', { puzzle: easy, board: createGame(easy).board, solved: false });
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(backend));
+      s.select('easy');
+      expect(pending).toHaveLength(0);
+      expect(s.current?.puzzle).toEqual(easy);
+    });
+
+    it('falls back to the loader when the saved game is corrupt', () => {
+      const backend = memoryBackend({ [`pipedoku:v1:${date}:easy`]: '{broken' });
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(backend));
+      s.select('easy');
+      expect(pending).toHaveLength(1);
+    });
+
+    it('prunes saves from other days at start and after midnight', async () => {
+      const backend = memoryBackend();
+      const old = createStore(backend);
+      old.save('2026-11-15', 'easy', { puzzle: easy, board: createGame(easy).board, solved: false });
+      let day = date;
+      const { loader } = manualLoader();
+      const s = createSession(loader, () => day, createStore(backend));
+      expect([...backend.data.keys()]).toEqual([]);
+      s.select('easy');
+      day = '2026-11-17';
+      s.refresh();
+      expect(s.current).toBeNull();
+    });
+
+    it('remembers the selected tier across sessions', () => {
+      const backend = memoryBackend();
+      createSession(manualLoader().loader, () => date, createStore(backend)).select('hard');
+      const again = createSession(manualLoader().loader, () => date, createStore(backend));
+      expect(again.tier).toBe('hard');
+    });
+
+    it('lists solved tiers, including ones restored but not selected', () => {
+      const backend = memoryBackend();
+      const solved = createGame(easy);
+      solve(solved);
+      createStore(backend).save(date, 'easy', { puzzle: easy, board: solved.board, solved: true });
+      const s = createSession(manualLoader().loader, () => date, createStore(backend));
+      s.select('hard');
+      expect(s.solvedTiers).toEqual(['easy']);
+    });
+
+    it('keeps playing when storage throws', async () => {
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(throwingBackend()));
+      s.select('easy');
+      pending[0]!.resolve(easy);
+      await flush();
+      expect(() => s.current!.cycleArm(open, 0)).not.toThrow();
+    });
   });
 });

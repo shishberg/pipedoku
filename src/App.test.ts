@@ -4,7 +4,12 @@ import App from './App.vue';
 import { generate } from './engine/generator';
 import { TIER_IDS } from './engine/tiers';
 import type { PuzzleLoader } from './game/loader';
-import { smallPuzzle } from './game/testing';
+import { createStore } from './game/storage';
+import { memoryBackend, smallPuzzle, solve } from './game/testing';
+import { createGame } from './game/game';
+
+const mountApp = (props: Record<string, unknown>) =>
+  mount(App, { props: { store: createStore(memoryBackend()), ...props } as never });
 
 const stubLoader = (): PuzzleLoader & { calls: string[] } => {
   const calls: string[] = [];
@@ -19,7 +24,7 @@ const stubLoader = (): PuzzleLoader & { calls: string[] } => {
 
 describe('App', () => {
   it('shows the title and the four tiers, with the first selected', async () => {
-    const wrapper = mount(App, { props: { loader: stubLoader() } });
+    const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('h1').text()).toBe('Pipedoku');
     const tiers = wrapper.findAll('[data-value]');
     expect(tiers.map((t) => t.text())).toEqual(['Easy', 'Medium', 'Hard', 'Expert']);
@@ -27,18 +32,18 @@ describe('App', () => {
   });
 
   it('names the difficulty group and builds it from the engine tiers', () => {
-    const wrapper = mount(App, { props: { loader: stubLoader() } });
+    const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Difficulty');
     expect(wrapper.findAll('[data-value]').map((t) => t.attributes('data-value'))).toEqual([...TIER_IDS]);
   });
 
   it('has a theme toggle', () => {
-    const wrapper = mount(App, { props: { loader: stubLoader() } });
+    const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('[data-theme-toggle]').exists()).toBe(true);
   });
 
   it('shows a text-free loading board until the puzzle arrives, then the grid', async () => {
-    const wrapper = mount(App, { props: { loader: stubLoader() } });
+    const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('[data-loading]').exists()).toBe(true);
     expect(wrapper.find('[data-loading]').text()).toBe('');
     await flushPromises();
@@ -48,7 +53,7 @@ describe('App', () => {
 
   it('loads the clicked tier and remembers boards when switching back', async () => {
     const loader = stubLoader();
-    const wrapper = mount(App, { props: { loader } });
+    const wrapper = mountApp({ loader });
     await flushPromises();
     await wrapper.find('[data-hit][data-cell="5"][data-dir="0"]').trigger('click');
     await wrapper.findAll('[data-value]')[3]!.trigger('click');
@@ -62,7 +67,7 @@ describe('App', () => {
 
   it('renders a real generated puzzle', async () => {
     const puzzle = generate('easy', 'test-seed');
-    const wrapper = mount(App, { props: { loader: { load: async () => puzzle } } });
+    const wrapper = mountApp({ loader: { load: async () => puzzle } });
     await flushPromises();
     expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(36);
     expect(wrapper.findAll('[data-art] [data-view="given"]').length).toBe(puzzle.givens.filter((g) => g !== null).length);
@@ -77,7 +82,7 @@ describe('App', () => {
       },
     };
     let day = '2026-11-16';
-    const wrapper = mount(App, { props: { loader, today: () => day } });
+    const wrapper = mountApp({ loader, today: () => day });
     await flushPromises();
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();

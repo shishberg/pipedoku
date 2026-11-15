@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createGame } from './game';
-import { smallPuzzle } from './testing';
+import { generate } from '../engine/generator';
+import { createGame, initialBoard } from './game';
+import { smallPuzzle, solve } from './testing';
 
 const arms = (g: ReturnType<typeof createGame>, cell: number) => {
   const c = g.board[cell]!;
@@ -70,5 +71,57 @@ describe('createGame', () => {
     expect(g.validation.violations.some((v) => v.type === 'mismatch')).toBe(false);
     g.placeTile(3, 3);
     expect(g.validation.violations.some((v) => v.type === 'mismatch')).toBe(true);
+  });
+
+  describe('solving', () => {
+    const puzzle = generate('easy', 'game-solve');
+
+    it('records solved, locks the board and tells listeners', () => {
+      const g = createGame(puzzle);
+      let heard = 0;
+      g.onSolved(() => heard++);
+      expect(g.solved).toBe(false);
+      solve(g);
+      expect(g.solved).toBe(true);
+      expect(g.locked).toBe(true);
+      expect(heard).toBe(1);
+    });
+
+    it('ignores every edit while locked', () => {
+      const g = createGame(puzzle);
+      solve(g);
+      const before = g.board;
+      const open = puzzle.givens.findIndex((x) => x === null);
+      g.cycleArm(open, 0);
+      g.placeTile(open, 0);
+      g.clearCell(open);
+      expect(g.board).toBe(before);
+    });
+
+    it('unlocks on reset but remembers it was solved', () => {
+      const g = createGame(puzzle);
+      solve(g);
+      g.reset();
+      expect(g.locked).toBe(false);
+      expect(g.solved).toBe(true);
+      g.cycleArm(puzzle.givens.findIndex((x) => x === null), 0);
+      expect(g.board).not.toEqual(initialBoard(puzzle));
+    });
+
+    it('reports every change to the saver, including reset', () => {
+      const states: boolean[] = [];
+      const g = createGame(puzzle, { onChange: (s) => states.push(s.solved) });
+      g.cycleArm(puzzle.givens.findIndex((x) => x === null), 0);
+      g.reset();
+      expect(states).toEqual([false, false]);
+    });
+
+    it('starts locked and solved from a saved solved board', () => {
+      const first = createGame(puzzle);
+      solve(first);
+      const g = createGame(puzzle, { board: first.board, solved: true });
+      expect(g.locked).toBe(true);
+      expect(g.solved).toBe(true);
+    });
   });
 });

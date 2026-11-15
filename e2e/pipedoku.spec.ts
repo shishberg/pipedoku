@@ -1,0 +1,232 @@
+import { expect, test } from '@playwright/test';
+import { TOUCH_LIFT } from '../src/components/placement';
+import { board, cell, cellPoint, centre, hit, mouseDrag, openCells, savedPuzzle, slot, touchDrag } from './helpers';
+
+test.describe('desktop', () => {
+  test.use({ viewport: { width: 1280, height: 1000 } });
+
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/');
+  });
+
+  test('dragging a hotbar slot onto a cell places the tile and highlights the target', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const target = openCells(puzzle)[0]!;
+    const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
+    const from = await centre(slot(page, 1));
+    const to = await cellPoint(page, target);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await expect(page.locator('[data-drag-preview]')).toBeVisible();
+    await expect(page.locator('[data-drop-target]')).toBeVisible();
+    await page.mouse.up();
+    await expect(page.locator('[data-drag-preview]')).toHaveCount(0);
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+  });
+
+  test('dropping on a given or off the board does nothing', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const given = puzzle.givens.findIndex((g) => g !== null);
+    const before = await cell(page, given).innerHTML();
+    await mouseDrag(page, await centre(slot(page, 0)), await cellPoint(page, given));
+    expect(await cell(page, given).innerHTML()).toBe(before);
+    await mouseDrag(page, await centre(slot(page, 0)), { x: 5, y: 5 });
+    await expect(page.locator('[data-art] g[data-view="tile"]')).toHaveCount(0);
+  });
+
+  test('tapping a slot then cells stamps tiles, and tapping the slot again goes back to cycling arms', async ({ page }) => {
+    const [a, b, c] = openCells(await savedPuzzle(page));
+    await slot(page, 2).click();
+    await hit(page, a!).click();
+    await hit(page, b!).click();
+    const wanted = await slot(page, 2).locator('[data-tile]').getAttribute('data-tile');
+    await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+    await expect(cell(page, b!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+    await slot(page, 2).click();
+    await hit(page, c!).click();
+    await expect(cell(page, c!).locator('[data-arm][data-dir="0"]')).toHaveAttribute('data-state', 'pipe');
+  });
+
+  test('a plain click on a cell still cycles the arm', async ({ page }) => {
+    const [a] = openCells(await savedPuzzle(page));
+    await hit(page, a!).click();
+    await expect(cell(page, a!).locator('[data-arm][data-dir="0"]')).toHaveAttribute('data-state', 'pipe');
+  });
+
+  test('dragging a placed cell off the board clears it; dragging within the board changes nothing', async ({ page }) => {
+    const [a, b] = openCells(await savedPuzzle(page));
+    await slot(page, 0).click();
+    await hit(page, a!).click();
+    await slot(page, 0).click();
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
+    await mouseDrag(page, await cellPoint(page, a!), await cellPoint(page, b!));
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
+    await expect(cell(page, b!)).toHaveAttribute('data-view', 'arms');
+    await expect(cell(page, b!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    await mouseDrag(page, await cellPoint(page, a!), { x: 4, y: 4 });
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'arms');
+    await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+  });
+
+  test('keys 1 to 9 place the numbered tile on the focused cell', async ({ page }) => {
+    const [a] = openCells(await savedPuzzle(page));
+    await page.locator(`[data-gridcell="${a}"]`).focus();
+    await page.keyboard.press('2');
+    const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
+    await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+  });
+
+  test('progress survives a reload without generating the puzzle again', async ({ page }) => {
+    const [a] = openCells(await savedPuzzle(page));
+    await slot(page, 3).click();
+    await hit(page, a!).click();
+    const placed = await cell(page, a!).innerHTML();
+    let workers = 0;
+    page.on('worker', () => workers++);
+    await page.reload();
+    await board(page).waitFor();
+    expect(await cell(page, a!).innerHTML()).toBe(placed);
+    expect(workers).toBe(0);
+  });
+
+  test('remembers the last tier across a reload', async ({ page }) => {
+    await page.locator('[data-value="medium"]').click();
+    await board(page).waitFor();
+    await page.reload();
+    await expect(page.locator('[data-value="medium"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('reset needs a second tap and returns the board to the givens', async ({ page }) => {
+    const [a, b] = openCells(await savedPuzzle(page));
+    await hit(page, a!).click();
+    const reset = page.locator('[data-reset]');
+    await reset.click();
+    await expect(reset).toHaveAttribute('data-armed', 'true');
+    await expect(cell(page, a!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+    await reset.click();
+    await expect(reset).toHaveAttribute('data-armed', 'false');
+    await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    await hit(page, b!).click();
+    await reset.click();
+    await page.waitForTimeout(3200);
+    await expect(reset).toHaveAttribute('data-armed', 'false');
+    await expect(cell(page, b!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+  });
+
+  test('solving marks the tier, survives a reload, and locks the board until reset', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const open = openCells(puzzle);
+    const order = await page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
+    for (const i of open) {
+      const wanted = slot(page, order.indexOf(puzzle.solution[i]!));
+      if ((await wanted.getAttribute('aria-pressed')) !== 'true') await wanted.click();
+      await hit(page, i).click();
+    }
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
+    const solved = await cell(page, open[0]!).innerHTML();
+    await slot(page, (order.indexOf(puzzle.solution[open[0]!]!) + 1) % order.length).click();
+    await hit(page, open[0]!).click();
+    expect(await cell(page, open[0]!).innerHTML()).toBe(solved);
+    await page.reload();
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
+    await page.locator('[data-reset]').click();
+    await page.locator('[data-reset]').click();
+    await expect(cell(page, open[0]!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
+  });
+});
+
+for (const width of [320, 375]) {
+  test.describe(`${width}px wide`, () => {
+    test.use({ viewport: { width, height: 740 } });
+
+    test('Expert fits without horizontal scroll and the nine slots share one row', async ({ page }) => {
+      await page.goto('/');
+      await page.locator('[data-value="expert"]').click();
+      await expect(page.locator('[data-slot]')).toHaveCount(9);
+      const metrics = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth,
+        inner: window.innerWidth,
+        tops: [...document.querySelectorAll('[data-slot]')].map((s) => Math.round(s.getBoundingClientRect().top)),
+        widths: [...document.querySelectorAll('[data-slot]')].map((s) => s.getBoundingClientRect().width),
+      }));
+      expect(metrics.scroll).toBeLessThanOrEqual(metrics.inner);
+      expect(new Set(metrics.tops).size).toBe(1);
+      expect(Math.min(...metrics.widths)).toBeGreaterThan(24);
+    });
+  });
+}
+
+test.describe('touch', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test('dragging a slot places a tile, aimed from above the finger', async ({ page, context }) => {
+    await page.goto('/');
+    const puzzle = await savedPuzzle(page);
+    const target = openCells(puzzle)[0]!;
+    const cdp = await context.newCDPSession(page);
+    const from = await centre(slot(page, 1));
+    const to = await cellPoint(page, target);
+    await touchDrag(cdp, from, { x: to.x, y: to.y + TOUCH_LIFT });
+    const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+  });
+
+  test('dragging a placed cell far off the board clears it', async ({ page, context }) => {
+    await page.goto('/');
+    const [a] = openCells(await savedPuzzle(page));
+    await slot(page, 0).tap();
+    await hit(page, a!).tap();
+    await slot(page, 0).tap();
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
+    const cdp = await context.newCDPSession(page);
+    await touchDrag(cdp, await cellPoint(page, a!), { x: 30, y: 20 });
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'arms');
+  });
+
+  test('releasing a placed cell dragged across the board keeps it, even in the top row', async ({ page, context }) => {
+    await page.goto('/');
+    const puzzle = await savedPuzzle(page);
+    const open = openCells(puzzle);
+    const top = open.find((i) => i < puzzle.givens.length ** 0.5)!;
+    const other = open.find((i) => i !== top)!;
+    await slot(page, 0).tap();
+    await hit(page, top).tap();
+    await slot(page, 0).tap();
+    await expect(cell(page, top)).toHaveAttribute('data-view', 'tile');
+    const cdp = await context.newCDPSession(page);
+    await touchDrag(cdp, await cellPoint(page, top), await cellPoint(page, other));
+    await expect(cell(page, top)).toHaveAttribute('data-view', 'tile');
+  });
+
+  test('a finger wobble during a tap is still a tap', async ({ page, context }) => {
+    await page.goto('/');
+    const [a] = openCells(await savedPuzzle(page));
+    const cdp = await context.newCDPSession(page);
+    const from = await centre(hit(page, a!));
+    await touchDrag(cdp, from, { x: from.x + 8, y: from.y });
+    await expect(page.locator('[data-drag-preview]')).toHaveCount(0);
+    await expect(cell(page, a!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+  });
+
+  test('tap-to-place works with a finger', async ({ page }) => {
+    await page.goto('/');
+    const [a, b] = openCells(await savedPuzzle(page));
+    await slot(page, 4).tap();
+    await hit(page, a!).tap();
+    await hit(page, b!).tap();
+    await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
+    await expect(cell(page, b!)).toHaveAttribute('data-view', 'tile');
+  });
+
+  test('only draggable things opt out of browser panning, so a swipe on the board strip still scrolls the page', async ({ page }) => {
+    await page.goto('/');
+    await savedPuzzle(page);
+    const touchAction = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).touchAction);
+    expect(await touchAction('[data-slot]')).toBe('none');
+    expect(await touchAction('[data-board]')).toBe('manipulation');
+    expect(await touchAction('[data-board] svg[aria-hidden]')).toBe('manipulation');
+    expect(await touchAction('[data-board] svg[role="grid"]')).toBe('none');
+  });
+});

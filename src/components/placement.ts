@@ -1,0 +1,115 @@
+import { computed, ref, shallowRef } from 'vue';
+import type { Game } from '../game/game';
+import type { Puzzle } from '../engine/generator';
+import { tileClass, type Tile, type TileClass } from '../engine/tiles';
+import { finishedTile } from '../engine/validate';
+import { trackGesture } from './pointerGesture';
+
+/** How far above a touch the dragged tile is drawn and aimed from, so a finger does not hide it. */
+export const TOUCH_LIFT = 56;
+
+/** Edge length of a board cell in the board's SVG units. */
+export const CELL = 100;
+
+const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
+
+/** The hotbar's tiles: grouped by class, rotations together. Keys 1 to 9 pick from this order. */
+export function hotbarTiles(puzzle: Puzzle): Tile[] {
+  return [...puzzle.tiles].sort((a, b) => CLASS_ORDER.indexOf(tileClass(a)) - CLASS_ORDER.indexOf(tileClass(b)) || a - b);
+}
+
+export interface DragPreview {
+  tile: Tile;
+  /** A half-built cell: drawn as plain arms. */
+  draft: boolean;
+  /** Pointer position in viewport pixels. */
+  x: number;
+  y: number;
+  /** Where the preview is drawn: the pointer, lifted when a touch drags a hotbar slot. */
+  px: number;
+  py: number;
+  /** Edge length of the preview, matching a board cell. */
+  size: number;
+}
+
+/** The board cell under a viewport point, and whether the point is over the board at all. */
+function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null } {
+  const el = document.elementFromPoint(x, y);
+  const cell = el?.closest('[data-gridcell]');
+  return {
+    onBoard: el?.closest('[data-board]') != null,
+    cell: cell ? Number((cell as HTMLElement).dataset.gridcell) : null,
+  };
+}
+
+/** Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells. */
+export function usePlacement(game: Game) {
+  const tiles = hotbarTiles(game.puzzle);
+  const selected = ref<number | null>(null);
+  const preview = shallowRef<DragPreview | null>(null);
+  /** The open cell a hotbar drag would drop on. */
+  const hover = ref<number | null>(null);
+  const armed = computed<Tile | null>(() => (selected.value === null ? null : (tiles[selected.value] ?? null)));
+
+  /** On-screen edge of a cell, from the whole board: a given cell is drawn smaller, so its own box would mislead. */
+  function cellSize(): number {
+    const svg = document.querySelector('[data-board] [data-art]')?.closest('svg');
+    const span = Number(svg?.getAttribute('viewBox')?.split(/\s+/)[2]);
+    return svg && span > 0 ? (svg.getBoundingClientRect().width * CELL) / span : 48;
+  }
+
+  /** `lifted` aims a touch from above the finger, so the finger does not hide the tile it is placing. */
+  function track(e: PointerEvent, tile: Tile, draft: boolean, lifted: boolean, highlight: boolean, drop: (cell: number | null, onBoard: boolean) => void): void {
+    const lift = lifted && e.pointerType !== 'mouse' ? TOUCH_LIFT : 0;
+    let size = 48;
+    const point = (x: number, y: number) => boardAt(x, y - lift);
+    trackGesture(e, {
+      onStart: () => (size = cellSize()),
+      onMove: (x, y) => {
+        preview.value = { tile, draft, x, y, px: x, py: y - lift, size };
+        const { cell } = point(x, y);
+        hover.value = highlight && cell !== null && game.board[cell]?.kind === 'arms' ? cell : null;
+      },
+      onEnd: (x, y) => {
+        const { cell, onBoard } = point(x, y);
+        preview.value = null;
+        hover.value = null;
+        drop(cell, onBoard);
+      },
+      onCancel: () => {
+        preview.value = null;
+        hover.value = null;
+      },
+    });
+  }
+
+  return {
+    tiles,
+    selected,
+    armed,
+    preview,
+    hover,
+    /** Tap on a slot: select it, or deselect it when it was already selected. */
+    toggle: (i: number): void => void (selected.value = selected.value === i ? null : i),
+    deselect: (): void => void (selected.value = null),
+    /** Pointer down on a slot: dragging it onto an open cell places that tile there. */
+    pressSlot(e: PointerEvent, i: number): void {
+      const tile = tiles[i];
+      if (tile === undefined || game.locked) return;
+      track(e, tile, false, true, true, (cell) => {
+        if (cell !== null && game.board[cell]?.kind === 'arms') game.placeTile(cell, tile);
+      });
+    },
+    /** Pointer down on a board cell: dragging an open cell off the board clears it. */
+    pressCell(e: PointerEvent, cell: number): void {
+      const c = game.board[cell];
+      if (c === undefined || c.kind !== 'arms' || game.locked) return;
+      const tile = finishedTile(c);
+      const mask = c.arms.reduce((m, a, d) => (a === 'pipe' ? m | (1 << d) : m), 0);
+      if (tile === null && c.arms.every((a) => a === 'ghost')) return;
+      track(e, tile ?? mask, tile === null, false, false, (_, onBoard) => {
+        if (!onBoard) game.clearCell(cell);
+      });
+    },
+  };
+}

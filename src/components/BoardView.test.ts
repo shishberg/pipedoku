@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { createGame } from '../game/game';
 import { smallPuzzle } from '../game/testing';
 import BoardView from './BoardView.vue';
+import { hotbarTiles } from './placement';
 
-const setup = () => {
+const setup = (order?: (tiles: number[]) => number[]) => {
   const game = createGame(smallPuzzle());
-  const wrapper = mount(BoardView, { props: { game }, attachTo: document.body });
+  const tiles = hotbarTiles(game.puzzle);
+  const wrapper = mount(BoardView, { props: { game, tiles: order ? order(tiles) : tiles }, attachTo: document.body });
   return { game, wrapper };
 };
 const hit = (w: ReturnType<typeof setup>['wrapper'], cell: number, dir: number) =>
@@ -26,12 +28,12 @@ const place = async (w: ReturnType<typeof setup>['wrapper'], cell: number, tile:
 describe('BoardView', () => {
   it('is a labelled grid of rows and cells, with no visible text', () => {
     const { wrapper } = setup();
-    expect(wrapper.find('svg').attributes('role')).toBe('grid');
+    expect(wrapper.find('svg[role="grid"]').attributes('role')).toBe('grid');
     expect(wrapper.findAll('[role="row"]')).toHaveLength(4);
     expect(wrapper.findAll('[role="gridcell"]')).toHaveLength(16);
     expect(wrapper.find('[data-gridcell="6"]').attributes('aria-label')).toMatch(/^row 2 column 3/);
     expect(wrapper.find('[data-gridcell="0"]').attributes('aria-label')).toBe('row 1 column 1, given');
-    expect(wrapper.find('svg').text()).toBe('');
+    expect(wrapper.find('svg[role="grid"]').text()).toBe('');
   });
 
   it('describes the arm states of an open cell in its label', async () => {
@@ -177,6 +179,13 @@ describe('BoardView', () => {
       expect(cell?.kind === 'arms' ? [...cell.arms] : []).toEqual(['pipe', 'none', 'pipe', 'pipe']);
     });
 
+    it('places the tile at the digit\'s position in the tile order it was given', async () => {
+      const { wrapper, game } = setup((t) => [...t].reverse());
+      await cellKey(wrapper, 5).trigger('keydown', { key: '1' });
+      const reversedFirst = hotbarTiles(game.puzzle).at(-1)!;
+      expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(reversedFirst));
+    });
+
     it('clears the cell with Backspace or Delete, and leaves givens alone', async () => {
       const { wrapper, game } = setup();
       game.cycleArm(5, 0);
@@ -202,7 +211,7 @@ describe('BoardView', () => {
 
     it('advertises its shortcuts and draws a focus ring in every cell', () => {
       const { wrapper } = setup();
-      expect(wrapper.find('svg').attributes('aria-keyshortcuts')).toContain('Shift+ArrowRight');
+      expect(wrapper.find('svg[role="grid"]').attributes('aria-keyshortcuts')).toContain('Shift+ArrowRight');
       expect(wrapper.findAll('[data-focus-ring]')).toHaveLength(16);
     });
   });
