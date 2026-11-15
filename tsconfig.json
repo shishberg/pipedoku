@@ -9,8 +9,22 @@
     "noFallthroughCasesInSwitch": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"],
-    "lib": ["ES2022"]
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "preserve"
   },
-  "include": ["src", "bench"]
+  "include": [
+    "src",
+    "bench",
+    "vite.config.ts",
+    "vitest.config.ts"
+  ]
 }
