@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
-import { armsFromTile, type PlayerBoard } from '../engine/validate';
-import { initialBoard } from './game';
+import { initialBoard, type Walls } from '../engine/board';
 import { createStore, type Saved } from './storage';
 import { memoryBackend, throwingBackend } from './testing';
 
 const puzzle = generate('easy', 'storage-seed');
 const progress = (): Saved => {
-  const board = initialBoard(puzzle).map((c, i) => (c.kind === 'arms' && i === puzzle.givens.findIndex((g) => g === null) ? { kind: 'arms' as const, arms: armsFromTile(puzzle.solution[i]!) } : c));
-  return { puzzle, board, solved: false };
+  const walls = [...initialBoard(puzzle)];
+  const free = walls.findIndex((w) => w === 'ghost');
+  walls[free] = 'pipe';
+  return { puzzle, walls, solved: false };
 };
 const KEY = 'pipedoku:v1:2026-11-16:easy';
 
@@ -27,26 +28,40 @@ describe('store', () => {
   it.each([
     ['unparseable JSON', '{nope'],
     ['a non-object', '42'],
-    ['a missing solved flag', JSON.stringify({ puzzle, board: progress().board })],
+    ['a missing solved flag', JSON.stringify({ puzzle, walls: progress().walls })],
     ['a puzzle of another tier', JSON.stringify({ ...progress(), puzzle: { ...puzzle, tier: 'hard' } })],
-    ['a malformed cell', JSON.stringify({ ...progress(), board: [{ kind: 'arms', arms: ['pipe'] }] })],
-    ['an unknown arm state', JSON.stringify({ ...progress(), board: progress().board.map((c) => (c.kind === 'arms' ? { kind: 'arms', arms: ['x', 'x', 'x', 'x'] } : c)) })],
+    ['an unknown wall state', JSON.stringify({ ...progress(), walls: progress().walls.map(() => 'x') })],
+    ['the per-cell format of older versions', JSON.stringify({ puzzle, board: puzzle.givens.map(() => ({ kind: 'arms', arms: ['ghost', 'ghost', 'ghost', 'ghost'] })), solved: true })],
   ])('discards %s', (_, raw) => {
     const store = createStore(memoryBackend({ [KEY]: raw }));
     expect(store.load('2026-11-16', 'easy')).toBeNull();
   });
 
-  it('discards a board that does not fit the puzzle', () => {
-    const short: PlayerBoard = progress().board.slice(1);
-    const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), board: short }) }));
+  it('discards walls that do not fit the puzzle', () => {
+    const short: Walls = progress().walls.slice(1);
+    const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), walls: short }) }));
     expect(store.load('2026-11-16', 'easy')).toBeNull();
   });
 
-  it('discards a board that disagrees with the puzzle givens', () => {
-    const givenAt = puzzle.givens.findIndex((g) => g !== null);
-    const board = progress().board.map((c, i) => (i === givenAt ? { kind: 'arms' as const, arms: armsFromTile(0) } : c));
-    const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), board }) }));
+  it('discards walls that disagree with the puzzle givens', () => {
+    const walls = [...progress().walls];
+    const fixed = initialBoard(puzzle).findIndex((w, i) => w !== 'ghost' && i >= 0);
+    walls[fixed] = walls[fixed] === 'pipe' ? 'none' : 'pipe';
+    const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), walls }) }));
     expect(store.load('2026-11-16', 'easy')).toBeNull();
+  });
+
+  it('discards a puzzle whose neighbouring givens disagree on a shared wall', () => {
+    const withGivens = (first: number) => {
+      const givens = puzzle.givens.map(() => null) as (number | null)[];
+      givens[0] = first;
+      givens[1] = 1;
+      const p = { ...puzzle, givens };
+      return JSON.stringify({ puzzle: p, walls: initialBoard(p), solved: false });
+    };
+    const load = (raw: string) => createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy');
+    expect(load(withGivens(1))).not.toBeNull();
+    expect(load(withGivens(2))).toBeNull();
   });
 
   it('runs without saving when storage throws', () => {

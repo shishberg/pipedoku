@@ -1,3 +1,4 @@
+import { cellArms, modelOf } from '../engine/board';
 import { describe, expect, it } from 'vitest';
 import { nextTick } from 'vue';
 import type { PuzzleLoader } from './loader';
@@ -42,15 +43,14 @@ describe('createSession', () => {
     s.select('easy');
     pending[0]!.resolve(smallPuzzle());
     await flush();
-    s.current!.cycleArm(5, 0);
+    s.current!.cycleWall(5, 0);
     s.select('hard');
     expect(s.current).toBeNull();
     pending[1]!.resolve({ ...smallPuzzle(), tier: 'hard' });
     await flush();
     s.select('easy');
     expect(pending).toHaveLength(2);
-    const cell = s.current!.board[5]!;
-    expect(cell.kind === 'arms' && cell.arms[0]).toBe('pipe');
+    expect(cellArms(modelOf(smallPuzzle()), s.current!.board, 5)[0]).toBe('pipe');
   });
 
   it('ignores a late reply for a tier that is no longer selected, but keeps it for later', async () => {
@@ -84,7 +84,7 @@ describe('createSession', () => {
     s.select('easy');
     pending[0]!.resolve(smallPuzzle());
     await flush();
-    s.current!.cycleArm(5, 0);
+    s.current!.cycleWall(5, 0);
     day = '2026-11-17';
     s.select('hard');
     expect(pending[1]).toMatchObject({ tier: 'hard', date: '2026-11-17' });
@@ -140,14 +140,14 @@ describe('createSession', () => {
       pending[0]!.resolve(easy);
       await flush();
       expect(createStore(backend).load(date, 'easy')?.puzzle).toEqual(easy);
-      s.current!.cycleArm(open, 0);
+      s.current!.cycleWall(open, 0);
       const saved = createStore(backend).load(date, 'easy')!;
-      expect(saved.board[open]).toEqual({ kind: 'arms', arms: ['pipe', 'ghost', 'ghost', 'ghost'] });
+      expect(cellArms(modelOf(easy), saved.walls, open)[0]).toBe('pipe');
     });
 
     it('restores saved progress without calling the loader', () => {
       const backend = memoryBackend();
-      createStore(backend).save(date, 'easy', { puzzle: easy, board: createGame(easy).board, solved: false });
+      createStore(backend).save(date, 'easy', { puzzle: easy, walls: createGame(easy).board, solved: false });
       const { loader, pending } = manualLoader();
       const s = createSession(loader, () => date, createStore(backend));
       s.select('easy');
@@ -166,7 +166,7 @@ describe('createSession', () => {
     it('prunes saves from other days at start and after midnight', async () => {
       const backend = memoryBackend();
       const old = createStore(backend);
-      old.save('2026-11-15', 'easy', { puzzle: easy, board: createGame(easy).board, solved: false });
+      old.save('2026-11-15', 'easy', { puzzle: easy, walls: createGame(easy).board, solved: false });
       let day = date;
       const { loader } = manualLoader();
       const s = createSession(loader, () => day, createStore(backend));
@@ -188,7 +188,7 @@ describe('createSession', () => {
       const backend = memoryBackend();
       const solved = createGame(easy);
       solve(solved);
-      createStore(backend).save(date, 'easy', { puzzle: easy, board: solved.board, solved: true });
+      createStore(backend).save(date, 'easy', { puzzle: easy, walls: solved.board, solved: true });
       const s = createSession(manualLoader().loader, () => date, createStore(backend));
       s.select('hard');
       expect(s.solvedTiers).toEqual(['easy']);
@@ -200,7 +200,7 @@ describe('createSession', () => {
       s.select('easy');
       pending[0]!.resolve(easy);
       await flush();
-      expect(() => s.current!.cycleArm(open, 0)).not.toThrow();
+      expect(() => s.current!.cycleWall(open, 0)).not.toThrow();
     });
   });
 });

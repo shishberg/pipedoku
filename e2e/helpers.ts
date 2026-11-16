@@ -1,3 +1,5 @@
+import { canPlace, fixedWalls, modelOf, wallIndex } from '../src/engine/board';
+import type { Puzzle } from '../src/engine/generator';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 
 export interface StoredPuzzle {
@@ -23,6 +25,54 @@ export async function savedPuzzle(page: Page, tier = 'easy'): Promise<StoredPuzz
 }
 
 export const openCells = (p: StoredPuzzle): number[] => p.givens.flatMap((g, i) => (g === null ? [i] : []));
+
+const asPuzzle = (p: StoredPuzzle): Puzzle => ({ ...p, tier: 'easy', size: Math.sqrt(p.givens.length) });
+
+/** The neighbour of a cell across the wrapped edge in a direction. */
+export const neighbourOf = (p: StoredPuzzle, cell: number, dir: number): number => modelOf(asPuzzle(p)).neighbour[cell * 4 + dir]!;
+
+export const placeable = (p: StoredPuzzle, cell: number, tile: number): boolean => canPlace(asPuzzle(p), cell, tile);
+
+export interface WallRef {
+  cell: number;
+  dir: number;
+  /** The neighbour sharing the wall, and the side of it the wall is on. */
+  other: number;
+  otherDir: number;
+  /** Index in the board's walls. */
+  index: number;
+}
+
+const wallsOf = (p: StoredPuzzle, fixed: boolean): WallRef[] => {
+  const puzzle = asPuzzle(p);
+  const m = modelOf(puzzle);
+  const isFixed = fixedWalls(puzzle);
+  return openCells(p).flatMap((cell) =>
+    ([0, 1, 2, 3] as const)
+      .map((dir) => ({ cell, dir, other: m.neighbour[cell * 4 + dir]!, otherDir: (dir + 2) & 3, index: wallIndex(m, cell, dir) }))
+      .filter((w) => (isFixed[w.index] !== null) === fixed),
+  );
+};
+
+/** Walls of open cells that no given touches: clicking one changes both cells. */
+export const softWalls = (p: StoredPuzzle): WallRef[] => wallsOf(p, false);
+/** Walls of open cells that a given fixes. */
+export const fixedWallsOf = (p: StoredPuzzle): WallRef[] => wallsOf(p, true);
+export const fixedCount = (p: StoredPuzzle, cell: number): number => fixedWallsOf(p).filter((w) => w.cell === cell).length;
+
+/** The order of the hotbar's tiles, as drawn. */
+export const hotbarOrder = (page: Page): Promise<number[]> =>
+  page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
+
+/** Open cells a given hotbar slot's tile can be dropped on. */
+export async function cellsFor(page: Page, p: StoredPuzzle, slotIndex: number): Promise<number[]> {
+  const tile = (await hotbarOrder(page))[slotIndex]!;
+  const cells = openCells(p).filter((c) => placeable(p, c, tile));
+  if (cells.length < 2) throw new Error(`slot ${slotIndex} fits fewer than two cells`);
+  return cells;
+}
+
+export const armOf = (page: Page, cell: number, dir: number): Locator => page.locator(`[data-art] g[data-cell="${cell}"] [data-arm][data-dir="${dir}"]`);
 
 /** A point inside a cell's north triangle: hit zones all lie there or in the other three, and the middle is ambiguous. */
 export async function cellPoint(page: Page, i: number): Promise<{ x: number; y: number }> {

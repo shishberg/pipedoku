@@ -1,9 +1,11 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { cellArms, modelOf } from '../engine/board';
 import { generate } from '../engine/generator';
-import { createGame } from '../game/game';
+import { createGame, type Game } from '../game/game';
 import { smallPuzzle, solve } from '../game/testing';
 import BoardView from './BoardView.vue';
+import CellView from './CellView.vue';
 import { hotbarTiles } from './placement';
 
 const setup = (order?: (tiles: number[]) => number[]) => {
@@ -19,11 +21,8 @@ const arm = (w: ReturnType<typeof setup>['wrapper'], cell: number, dir: number) 
 const cellEl = (w: ReturnType<typeof setup>['wrapper'], cell: number) =>
   w.find(`[data-art] [data-cell="${cell}"]`);
 const place = async (w: ReturnType<typeof setup>['wrapper'], cell: number, tile: number) => {
-  // clicks arms until each matches the tile: pipe is one click, none is two
-  for (let d = 0; d < 4; d++) {
-    const clicks = tile & (1 << d) ? 1 : 2;
-    for (let i = 0; i < clicks; i++) await hit(w, cell, d).trigger('click');
-  }
+  (w.props('game') as Game).placeTile(cell, tile);
+  await w.vm.$nextTick();
 };
 
 describe('BoardView', () => {
@@ -53,15 +52,56 @@ describe('BoardView', () => {
     expect(wrapper.findAll('[role="button"]')).toHaveLength(0);
   });
 
-  it('cycles an arm ghost, pipe, none, ghost when clicked', async () => {
+  it('cycles a wall ghost, pipe, none, ghost when clicked, on both sides of it', async () => {
     const { wrapper } = setup();
     const states: (string | undefined)[] = [arm(wrapper, 5, 1).attributes('data-state')];
     for (let i = 0; i < 3; i++) {
       await hit(wrapper, 5, 1).trigger('click');
       states.push(arm(wrapper, 5, 1).attributes('data-state'));
+      expect(arm(wrapper, 6, 3).attributes('data-state')).toBe(states.at(-1));
     }
     expect(states).toEqual(['ghost', 'pipe', 'none', 'ghost']);
-    expect(arm(wrapper, 6, 3).attributes('data-state')).toBe('ghost');
+  });
+
+  it('changes the facing arm of the neighbour across the wrap with one click', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 7, 1).trigger('click');
+    expect(arm(wrapper, 7, 1).attributes('data-state')).toBe('pipe');
+    expect(arm(wrapper, 4, 3).attributes('data-state')).toBe('pipe');
+    await hit(wrapper, 13, 2).trigger('click');
+    expect(arm(wrapper, 13, 2).attributes('data-state')).toBe('pipe');
+    expect(arm(wrapper, 1, 0).attributes('data-state')).toBe('pipe');
+  });
+
+  it('marks a wall beside a given as fixed and ignores clicks on it', async () => {
+    const { wrapper, game } = setup();
+    expect(hit(wrapper, 1, 3).classes()).toContain('fixed');
+    expect(hit(wrapper, 3, 1).classes()).toContain('fixed');
+    expect(hit(wrapper, 5, 1).classes()).not.toContain('fixed');
+    const before = game.board;
+    await hit(wrapper, 1, 3).trigger('click');
+    await hit(wrapper, 3, 1).trigger('click');
+    expect(game.board).toBe(before);
+    expect(arm(wrapper, 1, 3).attributes('data-state')).toBe('pipe');
+    expect(arm(wrapper, 3, 1).attributes('data-state')).toBe('none');
+  });
+
+  it('highlights the whole wall while the mouse is over it, but not a fixed wall', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+    await hit(wrapper, 5, 1).trigger('pointerleave');
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
+    await hit(wrapper, 1, 3).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
+  });
+
+  it('shows a blocked drop target differently from a normal one', async () => {
+    const { wrapper } = setup();
+    await wrapper.setProps({ hover: 5, blocked: false });
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
+    await wrapper.setProps({ blocked: true });
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
   });
 
   it('shows an untouched cell as four ghost arms around a hub that turns solid with the first pipe', async () => {
@@ -105,8 +145,9 @@ describe('BoardView', () => {
     expect(cell.attributes('data-view')).toBe('given');
     expect(cell.find('[data-tile]').attributes('data-tile')).toBe('3');
     expect(wrapper.findAll('[data-hit][data-cell="0"]')).toHaveLength(0);
-    game.cycleArm(0, 0);
-    expect(game.board[0]).toEqual({ kind: 'given', tile: 3 });
+    const before = game.board;
+    game.cycleWall(0, 0);
+    expect(game.board).toBe(before);
   });
 
   it('has no hit zones on a solved, locked board, and brings them back on reset', async () => {
@@ -121,18 +162,41 @@ describe('BoardView', () => {
     expect(wrapper.findAll('[data-hit]').length).toBeGreaterThan(0);
   });
 
-  it('marks both arm ends of a mismatch, across the wrap too', async () => {
-    const { wrapper } = setup();
-    // cell 3 east pipe meets cell 0 (given N+E) west none, via the wrap
-    await hit(wrapper, 3, 1).trigger('click');
-    const marked = wrapper.findAll('[data-art] [data-mismatch]').map((m) => `${m.attributes('data-cell')}:${m.attributes('data-dir')}`);
-    expect(marked.sort()).toEqual(['0:3', '3:1']);
+  it('does not bring a stale wall hover back after the board locks and resets', async () => {
+    const game = createGame(generate('easy', 'play-seed'));
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle) }, attachTo: document.body });
+    const zone = wrapper.find('[data-hit]:not(.fixed)');
+    await zone.trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+    solve(game);
+    await wrapper.vm.$nextTick();
+    game.reset();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
   });
 
-  it('marks nothing when neighbours agree', async () => {
+  it('previews the drop under the mouse while a tile is armed, blocked when a given forbids it', async () => {
     const { wrapper } = setup();
-    await hit(wrapper, 1, 3).trigger('click'); // pipe west, given cell 0 has east pipe
-    expect(wrapper.findAll('[data-mismatch]')).toHaveLength(0);
+    await wrapper.setProps({ armed: 3 });
+    await hit(wrapper, 1, 0).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
+    await hit(wrapper, 1, 0).trigger('pointerleave');
+    expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
+    await wrapper.setProps({ armed: 12 });
+    await hit(wrapper, 1, 0).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
+    await wrapper.setProps({ armed: null });
+    expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
+  });
+
+  it('gives a cell unchanged walls the same arms array after another wall changes', async () => {
+    const { wrapper } = setup();
+    const armsOf = (i: number) => wrapper.findAllComponents(CellView)[i]!.props('arms');
+    const before = [armsOf(10), armsOf(5)];
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(armsOf(10)).toBe(before[0]);
+    expect(armsOf(5)).not.toBe(before[1]);
   });
 
   it('marks both copies of a tile repeated in a row', async () => {
@@ -147,8 +211,8 @@ describe('BoardView', () => {
     const { wrapper } = setup();
     await place(wrapper, 5, 5);
     expect(cellEl(wrapper, 5).attributes('data-violation')).toBe('not-allowed');
-    await place(wrapper, 9, 6);
-    expect(cellEl(wrapper, 9).attributes('data-violation')).toBeUndefined();
+    await place(wrapper, 10, 6);
+    expect(cellEl(wrapper, 10).attributes('data-violation')).toBeUndefined();
   });
 
   it('shows the wrap strip as non-interactive copies of the board', () => {
@@ -159,9 +223,9 @@ describe('BoardView', () => {
 
   it('keeps every flag on a cell that is both not-allowed and a duplicate', async () => {
     const { wrapper } = setup();
-    await place(wrapper, 4, 5);
-    await place(wrapper, 6, 5);
-    const cell = cellEl(wrapper, 4);
+    await place(wrapper, 9, 5);
+    await place(wrapper, 11, 5);
+    const cell = cellEl(wrapper, 9);
     expect(cell.attributes('data-violation')?.split(' ').sort()).toEqual(['duplicate', 'not-allowed']);
     expect(cell.findAll('.flag').map((f) => f.classes().filter((c) => c !== 'flag')[0]).sort()).toEqual(['duplicate', 'not-allowed']);
   });
@@ -202,8 +266,7 @@ describe('BoardView', () => {
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowDown', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowLeft', shiftKey: true });
-      const cell = game.board[5];
-      expect(cell?.kind === 'arms' ? [...cell.arms] : []).toEqual(['pipe', 'none', 'pipe', 'pipe']);
+      expect([...cellArms(modelOf(game.puzzle), game.board, 5)]).toEqual(['pipe', 'none', 'pipe', 'pipe']);
     });
 
     it('places the tile at the digit\'s position in the tile order it was given', async () => {
@@ -215,15 +278,16 @@ describe('BoardView', () => {
 
     it('clears the cell with Backspace or Delete, and leaves givens alone', async () => {
       const { wrapper, game } = setup();
-      game.cycleArm(5, 0);
-      game.cycleArm(6, 1);
+      game.cycleWall(5, 0);
+      game.cycleWall(6, 1);
       await cellKey(wrapper, 5).trigger('keydown', { key: 'Backspace' });
       await cellKey(wrapper, 6).trigger('keydown', { key: 'Delete' });
       expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('ghost');
       expect(arm(wrapper, 6, 1).attributes('data-state')).toBe('ghost');
+      const before = game.board;
       await cellKey(wrapper, 0).trigger('keydown', { key: 'Delete' });
       await cellKey(wrapper, 0).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
-      expect(game.board[0]).toEqual({ kind: 'given', tile: 3 });
+      expect(game.board).toBe(before);
     });
 
     it('prevents default scrolling only for keys it handles', async () => {

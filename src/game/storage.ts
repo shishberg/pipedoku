@@ -1,10 +1,12 @@
 import type { Puzzle } from '../engine/generator';
 import { TIER_IDS, type TierId } from '../engine/tiers';
-import { validate, type Arm, type PlayerBoard, type PlayerCell } from '../engine/validate';
+import { isWall, modelOf, type Walls } from '../engine/board';
+import { DIRS, hasArm, opposite } from '../engine/tiles';
+import { validate } from '../engine/validate';
 
 export interface Saved {
   puzzle: Puzzle;
-  board: PlayerBoard;
+  walls: Walls;
   solved: boolean;
 }
 
@@ -34,7 +36,18 @@ const gameKey = (date: string, tier: TierId): string => `${PREFIX}${date}:${tier
 const isTier = (v: unknown): v is TierId => TIER_IDS.includes(v as TierId);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isTile = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 16;
-const ARMS: readonly unknown[] = ['ghost', 'pipe', 'none'] satisfies Arm[];
+
+/** True when every pair of neighbouring givens agrees on the wall between them. */
+function givensAgree(puzzle: Puzzle): boolean {
+  const m = modelOf(puzzle);
+  return puzzle.givens.every((g, cell) =>
+    g === null ||
+    DIRS.every((d) => {
+      const other = puzzle.givens[m.neighbour[cell * 4 + d]!];
+      return other === null || other === undefined || hasArm(g, d) === hasArm(other, opposite(d));
+    }),
+  );
+}
 
 function parsePuzzle(v: unknown, tier: TierId): Puzzle | null {
   if (!isObject(v) || v.tier !== tier) return null;
@@ -44,33 +57,16 @@ function parsePuzzle(v: unknown, tier: TierId): Puzzle | null {
   if (!Array.isArray(tiles) || !tiles.every(isTile)) return null;
   if (!Array.isArray(givens) || givens.length !== cells || !givens.every((g) => g === null || isTile(g))) return null;
   if (!Array.isArray(solution) || solution.length !== cells || !solution.every(isTile)) return null;
-  return { tier, size: size as number, tiles, givens, solution };
-}
-
-function parseCell(v: unknown): PlayerCell | null {
-  if (!isObject(v)) return null;
-  if (v.kind === 'given') return isTile(v.tile) ? { kind: 'given', tile: v.tile } : null;
-  const { arms } = v;
-  if (v.kind === 'arms' && Array.isArray(arms) && arms.length === 4 && arms.every((a) => ARMS.includes(a))) {
-    return { kind: 'arms', arms: arms as [Arm, Arm, Arm, Arm] };
-  }
-  return null;
+  const puzzle: Puzzle = { tier, size: size as number, tiles, givens, solution };
+  return givensAgree(puzzle) ? puzzle : null;
 }
 
 function parseSaved(raw: string, tier: TierId): Saved | null {
   const data: unknown = JSON.parse(raw);
-  if (!isObject(data) || typeof data.solved !== 'boolean' || !Array.isArray(data.board)) return null;
+  if (!isObject(data) || typeof data.solved !== 'boolean' || !Array.isArray(data.walls) || !data.walls.every(isWall)) return null;
   const puzzle = parsePuzzle(data.puzzle, tier);
-  if (puzzle === null) return null;
-  const board = data.board.map(parseCell);
-  if (board.some((c) => c === null)) return null;
-  const cells = board as PlayerCell[];
-  const givensKept = cells.every((c, i) => {
-    const g = puzzle.givens[i];
-    return g === null ? c.kind === 'arms' : c.kind === 'given' && c.tile === g;
-  });
-  if (!givensKept || !validate(puzzle, cells).compatible) return null;
-  return { puzzle, board: cells, solved: data.solved };
+  if (puzzle === null || !validate(puzzle, data.walls).compatible) return null;
+  return { puzzle, walls: data.walls, solved: data.solved };
 }
 
 /** Every read and write is guarded: a missing or throwing backend makes the game run without saving. */

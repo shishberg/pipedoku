@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { TOUCH_LIFT } from '../src/components/placement';
-import { board, cell, cellPoint, centre, hit, mouseDrag, openCells, savedPuzzle, slot, touchDrag } from './helpers';
+import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, hotbarOrder, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, touchDrag } from './helpers';
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 1000 } });
@@ -11,7 +11,7 @@ test.describe('desktop', () => {
 
   test('dragging a hotbar slot onto a cell places the tile and highlights the target', async ({ page }) => {
     const puzzle = await savedPuzzle(page);
-    const target = openCells(puzzle)[0]!;
+    const target = (await cellsFor(page, puzzle, 1))[0]!;
     const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
     const from = await centre(slot(page, 1));
     const to = await cellPoint(page, target);
@@ -20,6 +20,7 @@ test.describe('desktop', () => {
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await expect(page.locator('[data-drag-preview]')).toBeVisible();
     await expect(page.locator('[data-drop-target]')).toBeVisible();
+    await expect(page.locator('[data-drop-target]')).not.toHaveAttribute('data-blocked', 'true');
     await page.mouse.up();
     await expect(page.locator('[data-drag-preview]')).toHaveCount(0);
     await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
@@ -35,50 +36,109 @@ test.describe('desktop', () => {
     await expect(page.locator('[data-art] g[data-view="tile"]')).toHaveCount(0);
   });
 
-  test('tapping a slot then cells stamps tiles, and tapping the slot again goes back to cycling arms', async ({ page }) => {
-    const [a, b, c] = openCells(await savedPuzzle(page));
-    await slot(page, 2).click();
-    await hit(page, a!).click();
-    await hit(page, b!).click();
-    const wanted = await slot(page, 2).locator('[data-tile]').getAttribute('data-tile');
-    await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
-    await expect(cell(page, b!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
-    await slot(page, 2).click();
-    await hit(page, c!).click();
-    await expect(cell(page, c!).locator('[data-arm][data-dir="0"]')).toHaveAttribute('data-state', 'pipe');
+  test('dropping a tile that conflicts with a given shows a blocked target and leaves the board unchanged', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const order = await hotbarOrder(page);
+    const blocked = openCells(puzzle)
+      .flatMap((c) => order.map((t, i) => ({ c, i, t })))
+      .find(({ c, t }) => !placeable(puzzle, c, t))!;
+    const cells = () => page.locator('[data-art] g[data-view]').evaluateAll((els) => els.map((e) => e.innerHTML));
+    const before = await cells();
+    const from = await centre(slot(page, blocked.i));
+    const to = await cellPoint(page, blocked.c);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await expect(page.locator('[data-drop-target]')).toHaveAttribute('data-blocked', 'true');
+    await page.mouse.up();
+    await expect(page.locator('[data-drop-target]')).toHaveCount(0);
+    expect(await cells()).toEqual(before);
   });
 
-  test('a plain click on a cell still cycles the arm', async ({ page }) => {
-    const [a] = openCells(await savedPuzzle(page));
-    await hit(page, a!).click();
-    await expect(cell(page, a!).locator('[data-arm][data-dir="0"]')).toHaveAttribute('data-state', 'pipe');
+  test('tapping a slot then cells stamps tiles, and tapping the slot again goes back to cycling walls', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const fits = await cellsFor(page, puzzle, 2);
+    const a = fits[0]!;
+    const apart = (c: number) => ![0, 1, 2, 3].some((d) => neighbourOf(puzzle, a, d) === c);
+    const b = fits.find((c) => c !== a && apart(c));
+    if (b === undefined) throw new Error('slot 2 fits no two cells that are not neighbours');
+    await slot(page, 2).click();
+    await hit(page, a).click();
+    await hit(page, b).click();
+    const wanted = await slot(page, 2).locator('[data-tile]').getAttribute('data-tile');
+    await expect(cell(page, a).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+    await expect(cell(page, b).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+    const near = new Set([a, b, ...[a, b].flatMap((c) => [0, 1, 2, 3].map((d) => neighbourOf(puzzle, c, d)))]);
+    const wall = softWalls(puzzle).find((w) => !near.has(w.cell) && !near.has(w.other))!;
+    await slot(page, 2).click();
+    await hit(page, wall.cell, wall.dir).click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+  });
+
+  test('a plain click on a wall changes the arm on both sides of it', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    await hit(page, wall.cell, wall.dir).click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
+    await hit(page, wall.other, wall.otherDir).click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'none');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'none');
+  });
+
+  test('a wall beside a given is fixed: no hover, default cursor, and a click does nothing', async ({ page }) => {
+    const wall = fixedWallsOf(await savedPuzzle(page))[0]!;
+    const zone = hit(page, wall.cell, wall.dir);
+    await expect(zone).toHaveClass(/fixed/);
+    expect(await zone.evaluate((el) => getComputedStyle(el).cursor)).toBe('default');
+    const before = await board(page).innerHTML();
+    await zone.hover();
+    await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
+    await zone.click();
+    expect(await board(page).innerHTML()).toBe(before);
+  });
+
+  test('hovering a free wall lights both triangles of it', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    await hit(page, wall.cell, wall.dir).hover();
+    await expect(page.locator('[data-wall-hover] > g').nth(4).locator('.wall-lit')).toHaveCount(2);
+    await page.mouse.move(2, 2);
+    await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
   });
 
   test('dragging a placed cell off the board clears it; dragging within the board changes nothing', async ({ page }) => {
-    const [a, b] = openCells(await savedPuzzle(page));
+    const puzzle = await savedPuzzle(page);
+    const [a, b] = await cellsFor(page, puzzle, 0);
     await slot(page, 0).click();
     await hit(page, a!).click();
     await slot(page, 0).click();
     await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
+    const bBefore = await cell(page, b!).innerHTML();
     await mouseDrag(page, await cellPoint(page, a!), await cellPoint(page, b!));
     await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
-    await expect(cell(page, b!)).toHaveAttribute('data-view', 'arms');
-    await expect(cell(page, b!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    expect(await cell(page, b!).innerHTML()).toBe(bBefore);
     await mouseDrag(page, await cellPoint(page, a!), { x: 4, y: 4 });
     await expect(cell(page, a!)).toHaveAttribute('data-view', 'arms');
-    await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4 - fixedCount(puzzle, a!));
   });
 
   test('keys 1 to 9 place the numbered tile on the focused cell', async ({ page }) => {
-    const [a] = openCells(await savedPuzzle(page));
+    const [a] = await cellsFor(page, await savedPuzzle(page), 1);
     await page.locator(`[data-gridcell="${a}"]`).focus();
     await page.keyboard.press('2');
     const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
     await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
   });
 
+  test('Shift+arrow cycles the wall in that direction on both cells', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    await page.locator(`[data-gridcell="${wall.cell}"]`).focus();
+    await page.keyboard.press(`Shift+${['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][wall.dir]}`);
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
+  });
+
   test('progress survives a reload without generating the puzzle again', async ({ page }) => {
-    const [a] = openCells(await savedPuzzle(page));
+    const [a] = await cellsFor(page, await savedPuzzle(page), 3);
     await slot(page, 3).click();
     await hit(page, a!).click();
     const placed = await cell(page, a!).innerHTML();
@@ -98,41 +158,46 @@ test.describe('desktop', () => {
   });
 
   test('reset needs a second tap and returns the board to the givens', async ({ page }) => {
-    const [a, b] = openCells(await savedPuzzle(page));
-    await hit(page, a!).click();
+    const walls = softWalls(await savedPuzzle(page));
+    const first = walls[0]!;
+    const second = walls.find((w) => w.index !== first.index)!;
+    await hit(page, first.cell, first.dir).click();
     const reset = page.locator('[data-reset]');
     await reset.click();
     await expect(reset).toHaveAttribute('data-armed', 'true');
-    await expect(cell(page, a!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+    await expect(armOf(page, first.cell, first.dir)).toHaveAttribute('data-state', 'pipe');
     await reset.click();
     await expect(reset).toHaveAttribute('data-armed', 'false');
-    await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
-    await hit(page, b!).click();
+    await expect(armOf(page, first.cell, first.dir)).toHaveAttribute('data-state', 'ghost');
+    await hit(page, second.cell, second.dir).click();
     await reset.click();
     await page.waitForTimeout(3200);
     await expect(reset).toHaveAttribute('data-armed', 'false');
-    await expect(cell(page, b!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+    await expect(armOf(page, second.cell, second.dir)).toHaveAttribute('data-state', 'pipe');
   });
 
   test('solving marks the tier, survives a reload, and locks the board until reset', async ({ page }) => {
     const puzzle = await savedPuzzle(page);
     const open = openCells(puzzle);
-    const order = await page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
+    const order = await hotbarOrder(page);
     for (const i of open) {
       const wanted = slot(page, order.indexOf(puzzle.solution[i]!));
       if ((await wanted.getAttribute('aria-pressed')) !== 'true') await wanted.click();
+      if ((await hit(page, i).count()) === 0) break;
       await hit(page, i).click();
     }
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
-    const solved = await cell(page, open[0]!).innerHTML();
-    await slot(page, (order.indexOf(puzzle.solution[open[0]!]!) + 1) % order.length).click();
-    await expect(hit(page, open[0]!)).toHaveCount(0);
-    expect(await cell(page, open[0]!).innerHTML()).toBe(solved);
+    const probe = open[0]!;
+    const solved = await cell(page, probe).innerHTML();
+    await slot(page, (order.indexOf(puzzle.solution[probe]!) + 1) % order.length).click();
+    await expect(hit(page, probe)).toHaveCount(0);
+    expect(await cell(page, probe).innerHTML()).toBe(solved);
     await page.reload();
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
     await page.locator('[data-reset]').click();
     await page.locator('[data-reset]').click();
-    await expect(cell(page, open[0]!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4);
+    const wall = softWalls(puzzle)[0]!;
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'ghost');
     await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
   });
 });
@@ -212,6 +277,7 @@ test.describe('win', () => {
     for (const i of open) {
       const wanted = slot(page, order.indexOf(puzzle.solution[i]!));
       if ((await wanted.getAttribute('aria-pressed')) !== 'true') await wanted.click();
+      if ((await hit(page, i).count()) === 0) break;
       await hit(page, i).click();
     }
     return open;
@@ -256,7 +322,7 @@ test.describe('touch', () => {
   test('dragging a slot places a tile, aimed from above the finger', async ({ page, context }) => {
     await page.goto('/');
     const puzzle = await savedPuzzle(page);
-    const target = openCells(puzzle)[0]!;
+    const target = (await cellsFor(page, puzzle, 1))[0]!;
     const cdp = await context.newCDPSession(page);
     const from = await centre(slot(page, 1));
     const to = await cellPoint(page, target);
@@ -267,7 +333,7 @@ test.describe('touch', () => {
 
   test('dragging a placed cell far off the board clears it', async ({ page, context }) => {
     await page.goto('/');
-    const [a] = openCells(await savedPuzzle(page));
+    const [a] = await cellsFor(page, await savedPuzzle(page), 0);
     await slot(page, 0).tap();
     await hit(page, a!).tap();
     await slot(page, 0).tap();
@@ -281,7 +347,8 @@ test.describe('touch', () => {
     await page.goto('/');
     const puzzle = await savedPuzzle(page);
     const open = openCells(puzzle);
-    const top = open.find((i) => i < puzzle.givens.length ** 0.5)!;
+    const order = await hotbarOrder(page);
+    const top = open.find((i) => i < puzzle.givens.length ** 0.5 && placeable(puzzle, i, order[0]!))!;
     const other = open.find((i) => i !== top)!;
     await slot(page, 0).tap();
     await hit(page, top).tap();
@@ -294,17 +361,18 @@ test.describe('touch', () => {
 
   test('a finger wobble during a tap is still a tap', async ({ page, context }) => {
     await page.goto('/');
-    const [a] = openCells(await savedPuzzle(page));
+    const wall = softWalls(await savedPuzzle(page))[0]!;
     const cdp = await context.newCDPSession(page);
-    const from = await centre(hit(page, a!));
+    const from = await centre(hit(page, wall.cell, wall.dir));
     await touchDrag(cdp, from, { x: from.x + 8, y: from.y });
     await expect(page.locator('[data-drag-preview]')).toHaveCount(0);
-    await expect(cell(page, a!).locator('[data-arm][data-state="pipe"]')).toHaveCount(1);
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
   });
 
   test('tap-to-place works with a finger', async ({ page }) => {
     await page.goto('/');
-    const [a, b] = openCells(await savedPuzzle(page));
+    const [a, b] = await cellsFor(page, await savedPuzzle(page), 4);
     await slot(page, 4).tap();
     await hit(page, a!).tap();
     await hit(page, b!).tap();

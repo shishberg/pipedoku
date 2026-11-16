@@ -40,4 +40,10 @@ describe('TileArt', () => {
     expect(turnOf(10)).toBe('rotate(90 50 50)');
     expect(mountArt(3).find('[data-centre-collar]').exists()).toBe(false);
   });
+
+  it('ends a stub flush with the cell edge and rounds only its dead end', () => {
+    const g = mountArt(1).find('[data-tile]');
+    expect(g.findAll('line.round')).toHaveLength(0);
+    expect(g.findAll('circle[data-dead-end]')).toHaveLength(2);
+  });
 });

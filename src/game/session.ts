@@ -1,7 +1,7 @@
 import { computed, shallowReactive, shallowRef } from 'vue';
 import { localDateString, type Puzzle } from '../engine/generator';
 import { TIER_IDS, type TierId } from '../engine/tiers';
-import type { PlayerBoard } from '../engine/validate';
+import type { Walls } from '../engine/board';
 import { createGame, type Game } from './game';
 import { browserStore, type Store } from './storage';
 import type { PuzzleLoader } from './loader';
@@ -32,14 +32,14 @@ export function createSession(
   const failures = shallowReactive(new Set<TierId>());
   let day = today();
 
-  function adopt(t: TierId, date: string, puzzle: Puzzle, board?: PlayerBoard, solved?: boolean): void {
+  function adopt(t: TierId, date: string, puzzle: Puzzle, board?: Walls, solved?: boolean): void {
     const game = createGame(puzzle, {
       board,
       solved,
-      onChange: (state) => store.save(date, t, { puzzle, ...state }),
+      onChange: (state) => store.save(date, t, { puzzle, walls: state.board, solved: state.solved }),
     });
     games.set(t, game);
-    if (board === undefined) store.save(date, t, { puzzle, board: game.board, solved: game.solved });
+    if (board === undefined) store.save(date, t, { puzzle, walls: game.board, solved: game.solved });
   }
 
   /** Restores every tier saved for `date`, so the solved marks show before those tiers are opened. */
@@ -47,7 +47,7 @@ export function createSession(
     store.prune(date);
     for (const t of TIER_IDS) {
       const saved = store.load(date, t);
-      if (saved !== null) adopt(t, date, saved.puzzle, saved.board, saved.solved);
+      if (saved !== null) adopt(t, date, saved.puzzle, saved.walls, saved.solved);
     }
   }
   restore(day);

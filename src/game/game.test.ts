@@ -1,76 +1,112 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
-import { createGame, initialBoard } from './game';
+import { cellArms, initialBoard, modelOf } from '../engine/board';
+import { createGame } from './game';
 import { smallPuzzle, solve } from './testing';
 
-const arms = (g: ReturnType<typeof createGame>, cell: number) => {
-  const c = g.board[cell]!;
-  if (c.kind !== 'arms') throw new Error('expected arms');
-  return c.arms;
-};
+const arms = (g: ReturnType<typeof createGame>, cell: number) => [...cellArms(modelOf(g.puzzle), g.board, cell)];
+const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
 
 describe('createGame', () => {
-  it('starts with givens locked and every other arm ghosted', () => {
+  it('starts with the givens set and every other wall ghosted', () => {
     const g = createGame(smallPuzzle());
-    expect(g.board[0]).toEqual({ kind: 'given', tile: 3 });
-    expect(arms(g, 1)).toEqual(['ghost', 'ghost', 'ghost', 'ghost']);
-    expect(g.board).toHaveLength(16);
+    expect(arms(g, 0)).toEqual(['pipe', 'pipe', 'none', 'none']);
+    expect(g.tiles[0]).toBe(3);
+    expect(arms(g, 5)).toEqual(ghosts);
+    expect(g.board).toHaveLength(32);
   });
 
-  it('cycles an arm ghost, pipe, none, ghost', () => {
+  it('cycles a wall ghost, pipe, none, ghost, on both cells that share it', () => {
     const g = createGame(smallPuzzle());
-    g.cycleArm(5, 1);
-    expect(arms(g, 5)[1]).toBe('pipe');
-    g.cycleArm(5, 1);
-    expect(arms(g, 5)[1]).toBe('none');
-    g.cycleArm(5, 1);
-    expect(arms(g, 5)[1]).toBe('ghost');
+    g.cycleWall(5, 1);
+    expect([arms(g, 5)[1], arms(g, 6)[3]]).toEqual(['pipe', 'pipe']);
+    g.cycleWall(6, 3);
+    expect([arms(g, 5)[1], arms(g, 6)[3]]).toEqual(['none', 'none']);
+    g.cycleWall(5, 1);
+    expect([arms(g, 5)[1], arms(g, 6)[3]]).toEqual(['ghost', 'ghost']);
   });
 
-  it('keeps arms independent between neighbours', () => {
+  it('cycles a wall across the wrap', () => {
     const g = createGame(smallPuzzle());
-    g.cycleArm(5, 1);
-    expect(arms(g, 6)[3]).toBe('ghost');
-    expect(arms(g, 5)).toEqual(['ghost', 'pipe', 'ghost', 'ghost']);
+    g.cycleWall(7, 1);
+    expect(arms(g, 4)[3]).toBe('pipe');
+    g.cycleWall(13, 2);
+    expect(arms(g, 1)[0]).toBe('pipe');
   });
 
-  it('ignores cycling a given', () => {
+  it('ignores cycling a given, or a wall beside one', () => {
     const g = createGame(smallPuzzle());
-    g.cycleArm(0, 2);
-    expect(g.board[0]).toEqual({ kind: 'given', tile: 3 });
+    const before = g.board;
+    g.cycleWall(0, 2);
+    g.cycleWall(1, 3);
+    g.cycleWall(4, 0);
+    g.cycleWall(3, 1);
+    expect(g.board).toBe(before);
   });
 
-  it('places a tile as four set arms and clears it back to ghosts', () => {
+  it('places a tile as four set walls, shared with the neighbours', () => {
     const g = createGame(smallPuzzle());
-    g.placeTile(4, 6);
-    expect(arms(g, 4)).toEqual(['none', 'pipe', 'pipe', 'none']);
-    g.clearCell(4);
-    expect(arms(g, 4)).toEqual(['ghost', 'ghost', 'ghost', 'ghost']);
+    g.placeTile(5, 6);
+    expect(arms(g, 5)).toEqual(['none', 'pipe', 'pipe', 'none']);
+    expect(arms(g, 6)[3]).toBe('pipe');
+    expect(arms(g, 9)[0]).toBe('pipe');
+    expect(arms(g, 1)[2]).toBe('none');
+    expect(arms(g, 4)[1]).toBe('none');
   });
 
-  it('ignores placing on and clearing a given', () => {
+  it('rejects a placement that contradicts a given, leaving the board unchanged', () => {
     const g = createGame(smallPuzzle());
+    g.placeTile(5, 6);
+    const before = g.board;
+    g.placeTile(1, 6);
+    g.placeTile(4, 3);
     g.placeTile(0, 12);
+    expect(g.board).toBe(before);
+    expect(g.canPlace(1, 6)).toBe(false);
+    expect(g.canPlace(1, 9)).toBe(true);
+  });
+
+  it('accepts a placement that agrees with a neighbouring given', () => {
+    const g = createGame(smallPuzzle());
+    g.placeTile(1, 9);
+    expect(arms(g, 1)).toEqual(['pipe', 'none', 'none', 'pipe']);
+  });
+
+  it('clears the non-fixed walls of a cell, including the neighbours\' facing arms', () => {
+    const g = createGame(smallPuzzle());
+    g.placeTile(5, 6);
+    g.clearCell(5);
+    expect(arms(g, 5)).toEqual(ghosts);
+    expect(arms(g, 6)[3]).toBe('ghost');
+    expect(arms(g, 9)[0]).toBe('ghost');
+  });
+
+  it('keeps fixed walls when clearing a cell beside a given, and ignores clearing a given', () => {
+    const g = createGame(smallPuzzle());
+    g.placeTile(1, 9);
+    g.clearCell(1);
+    expect(arms(g, 1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
+    const before = g.board;
     g.clearCell(0);
-    expect(g.board[0]).toEqual({ kind: 'given', tile: 3 });
+    expect(g.board).toBe(before);
   });
 
   it('resets to the givens', () => {
     const g = createGame(smallPuzzle());
-    g.cycleArm(5, 0);
+    g.cycleWall(5, 0);
     g.placeTile(7, 9);
     g.reset();
-    expect(arms(g, 5)).toEqual(['ghost', 'ghost', 'ghost', 'ghost']);
-    expect(arms(g, 7)).toEqual(['ghost', 'ghost', 'ghost', 'ghost']);
+    expect(g.board).toEqual(initialBoard(g.puzzle));
   });
 
-  it('derives validation from the board', () => {
+  it('derives validation and tiles from the board', () => {
     const g = createGame(smallPuzzle());
     expect(g.validation.violations).toEqual([]);
-    g.placeTile(1, 12);
-    expect(g.validation.violations.some((v) => v.type === 'mismatch')).toBe(false);
-    g.placeTile(3, 3);
-    expect(g.validation.violations.some((v) => v.type === 'mismatch')).toBe(true);
+    g.placeTile(5, 6);
+    expect(g.tiles[5]).toBe(6);
+    expect(g.validation.violations.some((v) => v.type === 'duplicate')).toBe(false);
+    g.placeTile(7, 6);
+    expect(g.validation.violations.some((v) => v.type === 'duplicate')).toBe(true);
   });
 
   describe('solving', () => {
@@ -87,13 +123,13 @@ describe('createGame', () => {
       expect(heard).toBe(1);
     });
 
-    it('tells listeners which cell the solving edit changed', () => {
+    it('tells listeners once, with an edited open cell', () => {
       const g = createGame(puzzle);
       const cells: number[] = [];
       g.onSolved((cell) => cells.push(cell));
       solve(g);
-      const last = puzzle.givens.map((x, i) => (x === null ? i : -1)).filter((i) => i >= 0).at(-1);
-      expect(cells).toEqual([last]);
+      expect(cells).toHaveLength(1);
+      expect(puzzle.givens[cells[0]!]).toBeNull();
     });
 
     it('ignores every edit while locked', () => {
@@ -101,7 +137,7 @@ describe('createGame', () => {
       solve(g);
       const before = g.board;
       const open = puzzle.givens.findIndex((x) => x === null);
-      g.cycleArm(open, 0);
+      g.cycleWall(open, 0);
       g.placeTile(open, 0);
       g.clearCell(open);
       expect(g.board).toBe(before);
@@ -113,14 +149,14 @@ describe('createGame', () => {
       g.reset();
       expect(g.locked).toBe(false);
       expect(g.solved).toBe(true);
-      g.cycleArm(puzzle.givens.findIndex((x) => x === null), 0);
+      g.cycleWall(puzzle.givens.findIndex((x) => x === null), 0);
       expect(g.board).not.toEqual(initialBoard(puzzle));
     });
 
     it('reports every change to the saver, including reset', () => {
       const states: boolean[] = [];
       const g = createGame(puzzle, { onChange: (s) => states.push(s.solved) });
-      g.cycleArm(puzzle.givens.findIndex((x) => x === null), 0);
+      g.cycleWall(puzzle.givens.findIndex((x) => x === null), 0);
       g.reset();
       expect(states).toEqual([false, false]);
     });

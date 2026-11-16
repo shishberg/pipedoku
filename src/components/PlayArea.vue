@@ -11,7 +11,7 @@ import { useWin } from './useWin';
 
 const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
-const { tiles, selected, armed, preview, hover, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game);
+const { tiles, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game);
 const { win, burst } = useWin(props.game, { onSolved: () => emit('solved'), onCelebrate: () => emit('celebrate') });
 
 const onKey = (e: KeyboardEvent): void => {
@@ -25,7 +25,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
   <Stage>
     <template #board>
       <div class="board">
-        <BoardView :game="game" :tiles="tiles" :armed="armed" :hover="hover" :win="win" @press="pressCell" />
+        <BoardView :game="game" :tiles="tiles" :armed="armed" :hover="hover" :blocked="blocked" :win="win" @press="pressCell" />
         <Confetti :burst="burst" />
       </div>
     </template>

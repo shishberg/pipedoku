@@ -1,13 +1,13 @@
 <script setup lang="ts">
 /** One cell's artwork in a 100x100 box. Purely visual: the board draws the hit zones above it. */
 import { computed } from 'vue';
-import { DIRS, type Dir } from '../engine/tiles';
-import { finishedTile, type Arm, type PlayerCell } from '../engine/validate';
+import { DIRS, type Dir, type Tile } from '../engine/tiles';
+import type { ArmQuad, Wall } from '../engine/board';
 import TileArt from './TileArt.vue';
 import WaterArt from './WaterArt.vue';
 import { turn } from './turn';
 
-export type CellFlag = 'duplicate' | 'not-allowed' | 'given-changed';
+export type CellFlag = 'duplicate' | 'not-allowed';
 
 /** How a solved cell looks: its water, and its bounce when the win is playing. */
 export interface CellWin {
@@ -23,20 +23,20 @@ export interface CellWin {
 
 const props = defineProps<{
   index: number;
-  cell: PlayerCell;
-  /** Arm directions whose end is part of a mismatch. */
-  mismatches: readonly Dir[];
+  /** The cell's four walls. */
+  arms: ArmQuad;
+  /** The finished tile, or null while a wall is still ghosted. */
+  tile: Tile | null;
+  /** True for a fixed cell: drawn as solid metal. */
+  given: boolean;
   flags: readonly CellFlag[];
-  /** Id of the stripe pattern in the board's defs. */
-  stripe: string;
   win?: CellWin | null;
 }>();
 
-const tile = computed(() => finishedTile(props.cell));
-const view = computed(() => (props.cell.kind === 'given' ? 'given' : tile.value === null ? 'arms' : 'tile'));
-const armStates = computed<{ dir: Dir; state: Arm }[]>(() =>
-  props.cell.kind === 'arms' ? DIRS.map((dir) => ({ dir, state: (props.cell as { arms: readonly Arm[] }).arms[dir]! })) : [],
-);
+const BOLTS = [[8, 8], [92, 8], [8, 92], [92, 92]] as const;
+
+const view = computed(() => (props.given ? 'given' : props.tile === null ? 'arms' : 'tile'));
+const armStates = computed<{ dir: Dir; state: Wall }[]>(() => DIRS.map((dir) => ({ dir, state: props.arms[dir] })));
 const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'pipe' ? m | (1 << a.dir) : m), 0));
 </script>
 
@@ -47,8 +47,11 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
       :class="{ bounce: win?.bounce }"
       :style="win?.bounce ? { '--bounce-delay': `${win.bounce.delay}ms`, '--bounce-duration': `${win.bounce.duration}ms` } : undefined"
     >
-      <rect width="100" height="100" class="bg" :class="{ given: cell.kind === 'given' }" />
-      <TileArt v-if="tile !== null" :tile="tile" />
+      <rect width="100" height="100" class="bg" :class="{ given }" />
+      <g v-if="given" data-bolts class="bolts">
+        <circle v-for="p in BOLTS" :key="p.join()" :cx="p[0]" :cy="p[1]" r="3.4" />
+      </g>
+      <TileArt v-if="tile !== null" :tile="tile" :fixed="given" />
       <template v-else>
         <g v-for="a in armStates" :key="a.dir" data-arm :data-dir="a.dir" :data-state="a.state" :transform="turn(a.dir)">
           <template v-if="a.state === 'ghost'">
@@ -74,9 +77,6 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
         <rect x="5" y="5" width="90" height="90" rx="12" class="flag-line" />
         <rect v-if="f !== 'not-allowed'" x="5" y="5" width="90" height="90" rx="12" class="flag-dash" />
       </g>
-      <g v-for="d in mismatches" :key="`m${d}`" data-mismatch :data-cell="index" :data-dir="d" :transform="turn(d)">
-        <rect x="16" y="0" width="68" height="16" rx="5" :fill="`url(#${stripe})`" class="mismatch" />
-      </g>
     </g>
   </g>
 </template>
@@ -89,6 +89,13 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
 }
 .bg.given {
   fill: var(--cell-given-bg);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.bolts circle {
+  fill: var(--bolt);
+  stroke: var(--ink);
+  stroke-width: 1.8;
 }
 .ghost-fill {
   fill: var(--ghost-fill);
@@ -153,9 +160,5 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
   stroke: #fff;
   stroke-width: 3;
   stroke-dasharray: 9 9;
-}
-.mismatch {
-  stroke: var(--ink);
-  stroke-width: 3;
 }
 </style>

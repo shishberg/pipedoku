@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
 import { hotbarTiles, TOUCH_LIFT } from './components/placement';
+import { canPlace, modelOf } from './engine/board';
 import { generate, localDateString } from './engine/generator';
 import { createStore, type Store } from './game/storage';
 import { memoryBackend } from './game/testing';
@@ -9,6 +10,9 @@ import { memoryBackend } from './game/testing';
 const puzzle = generate('easy', 'play-seed');
 const open = puzzle.givens.flatMap((g, i) => (g === null ? [i] : []));
 const tiles = hotbarTiles(puzzle);
+const model = modelOf(puzzle);
+/** Open cells with no given beside them, so a drop or click on them is never blocked by a fixed wall. */
+const frees = open.filter((c) => [0, 1, 2, 3].every((d) => puzzle.givens[model.neighbour[c * 4 + d]!] === null));
 
 const DAY = localDateString(new Date(2030, 0, 2));
 const today = () => DAY;
@@ -43,10 +47,10 @@ describe('tap to place', () => {
     const { wrapper } = await start();
     await slot(wrapper, 2).trigger('click');
     expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
-    await hit(wrapper, open[0]!).trigger('click');
-    await hit(wrapper, open[1]!).trigger('click');
-    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"]`).attributes('data-view')).toBe('tile');
-    expect(wrapper.find(`[data-art] [data-cell="${open[1]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
+    await hit(wrapper, frees[0]!).trigger('click');
+    await hit(wrapper, frees[1]!).trigger('click');
+    expect(wrapper.find(`[data-art] [data-cell="${frees[0]}"]`).attributes('data-view')).toBe('tile');
+    expect(wrapper.find(`[data-art] [data-cell="${frees[1]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
     expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
   });
 
@@ -54,8 +58,8 @@ describe('tap to place', () => {
     const { wrapper } = await start();
     await slot(wrapper, 0).trigger('click');
     await slot(wrapper, 0).trigger('click');
-    await hit(wrapper, open[0]!).trigger('click');
-    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+    await hit(wrapper, frees[0]!).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
   });
 
   it('deselects on Escape', async () => {
@@ -64,8 +68,8 @@ describe('tap to place', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();
     expect(slot(wrapper, 1).attributes('aria-pressed')).toBe('false');
-    await hit(wrapper, open[0]!).trigger('click');
-    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+    await hit(wrapper, frees[0]!).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
   });
 
   it('never places on a given', async () => {
@@ -77,8 +81,8 @@ describe('tap to place', () => {
 
   it('places the numbered hotbar tile from the keyboard', async () => {
     const { wrapper } = await start();
-    await wrapper.find(`[data-gridcell="${open[0]}"]`).trigger('keydown', { key: '3' });
-    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
+    await wrapper.find(`[data-gridcell="${frees[0]}"]`).trigger('keydown', { key: '3' });
+    expect(wrapper.find(`[data-art] [data-cell="${frees[0]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
   });
 });
 
@@ -87,16 +91,16 @@ describe('reset', () => {
     const { wrapper } = await start();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const reset = wrapper.find('[data-reset]');
-    await hit(wrapper, open[0]!).trigger('click');
+    await hit(wrapper, frees[0]!).trigger('click');
     await reset.trigger('click');
     expect(reset.attributes('data-armed')).toBe('true');
-    expect(armsOf(wrapper, open[0]!)).not.toEqual(ghosts);
+    expect(armsOf(wrapper, frees[0]!)).not.toEqual(ghosts);
     vi.advanceTimersByTime(3000);
     await flushPromises();
     await reset.trigger('click');
-    expect(armsOf(wrapper, open[0]!)).not.toEqual(ghosts);
+    expect(armsOf(wrapper, frees[0]!)).not.toEqual(ghosts);
     await reset.trigger('click');
-    expect(armsOf(wrapper, open[0]!)).toEqual(ghosts);
+    expect(armsOf(wrapper, frees[0]!)).toEqual(ghosts);
   });
 });
 
@@ -104,13 +108,13 @@ describe('persistence', () => {
   it('restores progress on reload without asking the loader for a puzzle', async () => {
     const store = createStore(memoryBackend());
     const first = await start(store);
-    await hit(first.wrapper, open[0]!).trigger('click');
+    await hit(first.wrapper, frees[0]!).trigger('click');
     first.wrapper.unmount();
     const load = vi.fn(async () => puzzle);
     const wrapper = mount(App, { props: { loader: { load }, store, today }, attachTo: document.body });
     await flushPromises();
     expect(load).not.toHaveBeenCalled();
-    expect(armsOf(wrapper, open[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
+    expect(armsOf(wrapper, frees[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
   });
 
   it('opens on the tier that was last selected', async () => {
@@ -124,12 +128,17 @@ describe('persistence', () => {
 });
 
 describe('solving', () => {
+  /** Taps cells until the board solves, which can happen before every open cell is tapped. Returns the last cell tapped. */
   const solveByTapping = async (wrapper: VueWrapper) => {
+    let last = -1;
     for (const cell of open) {
       const wanted = slot(wrapper, tiles.indexOf(puzzle.solution[cell]!));
       if (wanted.attributes('aria-pressed') !== 'true') await wanted.trigger('click');
+      if (!hit(wrapper, cell).exists()) break;
       await hit(wrapper, cell).trigger('click');
+      last = cell;
     }
+    return last;
   };
 
   it('marks the tier once the win has played, records it, and locks the board', async () => {
@@ -143,7 +152,7 @@ describe('solving', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
     expect(store.load(DAY, 'easy')?.solved).toBe(true);
-    const cell = open[0]!;
+    const cell = frees[0]!;
     const before = wrapper.find(`[data-art] [data-cell="${cell}"]`).html();
     await slot(wrapper, (tiles.indexOf(puzzle.solution[cell]!) + 1) % tiles.length).trigger('click');
     expect(hit(wrapper, cell).exists()).toBe(false);
@@ -170,12 +179,12 @@ describe('solving', () => {
     const reset = wrapper.find('[data-reset]');
     await reset.trigger('click');
     await reset.trigger('click');
-    expect(armsOf(wrapper, open[0]!)).toEqual(ghosts);
+    expect(armsOf(wrapper, frees[0]!)).toEqual(ghosts);
     expect(wrapper.find('[data-value="easy"] [data-badge]').exists()).toBe(true);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();
-    await hit(wrapper, open[0]!, 1).trigger('click');
-    expect(armsOf(wrapper, open[0]!)).toEqual(['ghost', 'pipe', 'ghost', 'ghost']);
+    await hit(wrapper, frees[0]!, 1).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(['ghost', 'pipe', 'ghost', 'ghost']);
   });
 
   it('shows a saved solved tier as checked after a reload', async () => {
@@ -201,8 +210,7 @@ describe('solving', () => {
   it('plays the win from the cell that was just edited, and drops the water on reset', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { wrapper } = await start();
-    await solveByTapping(wrapper);
-    const last = open.at(-1)!;
+    const last = await solveByTapping(wrapper);
     const started = wrapper.findAll('[data-art] [data-water]').filter((w) => w.attributes('data-mode') === 'animate');
     expect(started.length).toBeGreaterThan(0);
     expect(wrapper.find(`[data-art] [data-cell="${last}"] [data-water]`).attributes('style')).toContain('--delay: 0ms');
@@ -236,19 +244,57 @@ describe('pointer drags', () => {
 
   it('releasing a touch drag of a placed cell over the board, near the top edge, keeps the tile', async () => {
     const { wrapper } = await start();
-    await place(wrapper, open[0]!);
-    stubElementFromPoint(wrapper, open[0]!);
-    hit(wrapper, open[0]!).element.dispatchEvent(pointer('pointerdown', 100, 100));
+    await place(wrapper, frees[0]!);
+    stubElementFromPoint(wrapper, frees[0]!);
+    hit(wrapper, frees[0]!).element.dispatchEvent(pointer('pointerdown', 100, 100));
     window.dispatchEvent(pointer('pointermove', 100, 130));
     window.dispatchEvent(pointer('pointermove', 100, TOUCH_LIFT - 20));
     window.dispatchEvent(pointer('pointerup', 100, TOUCH_LIFT - 20));
     await flushPromises();
-    expect(wrapper.find(`[data-art] [data-cell="${open[0]}"]`).attributes('data-view')).toBe('tile');
+    expect(wrapper.find(`[data-art] [data-cell="${frees[0]}"]`).attributes('data-view')).toBe('tile');
+  });
+
+  it('shows a drop that conflicts with a given as blocked, and leaves the board unchanged on release', async () => {
+    const { wrapper } = await start();
+    const blocked = open.flatMap((cell) => tiles.map((_, i) => ({ cell, i }))).find(({ cell, i }) => !canPlace(puzzle, cell, tiles[i]!))!;
+    const art = () => wrapper.find(`[data-art] [data-cell="${blocked.cell}"]`);
+    const before = art().attributes('data-view');
+    stubElementFromPoint(wrapper, blocked.cell);
+    slot(wrapper, blocked.i).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    await flushPromises();
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
+    window.dispatchEvent(pointer('pointerup', 100, 300));
+    await flushPromises();
+    expect(art().attributes('data-view')).toBe(before);
+    expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
+    expect(armsOf(wrapper, blocked.cell).filter((a) => a === 'ghost').length).toBeGreaterThan(0);
+  });
+
+  it('does not start a drag from an untouched open cell whose only set walls are fixed by a given', async () => {
+    const { wrapper } = await start();
+    const cell = open.find((c) => !frees.includes(c))!;
+    stubElementFromPoint(wrapper, cell);
+    hit(wrapper, cell).element.dispatchEvent(pointer('pointerdown', 100, 100));
+    window.dispatchEvent(pointer('pointermove', 100, 160));
+    await flushPromises();
+    expect(wrapper.find('[data-drag-preview]').exists()).toBe(false);
+    window.dispatchEvent(pointer('pointerup', 100, 160));
+  });
+
+  it('shows a valid drop as not blocked', async () => {
+    const { wrapper } = await start();
+    stubElementFromPoint(wrapper, frees[0]!);
+    slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    await flushPromises();
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
+    window.dispatchEvent(pointer('pointerup', 100, 300));
   });
 
   it('aims a touch drag of a hotbar slot above the finger', async () => {
     const { wrapper } = await start();
-    const calls = stubElementFromPoint(wrapper, open[0]!);
+    const calls = stubElementFromPoint(wrapper, frees[0]!);
     slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));
     window.dispatchEvent(pointer('pointermove', 100, 300));
     window.dispatchEvent(pointer('pointerup', 100, 300));
@@ -261,7 +307,7 @@ describe('pointer drags', () => {
     const span = svg.getAttribute('viewBox')!.split(' ').map(Number)[2]!;
     svg.getBoundingClientRect = () => ({ width: span, height: span, x: 0, y: 0, top: 0, left: 0, right: span, bottom: span, toJSON: () => ({}) });
     wrapper.find('[data-gridcell="0"]').element.getBoundingClientRect = () => ({ width: 1 }) as DOMRect;
-    stubElementFromPoint(wrapper, open[0]!);
+    stubElementFromPoint(wrapper, frees[0]!);
     slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));
     window.dispatchEvent(pointer('pointermove', 100, 300));
     await flushPromises();

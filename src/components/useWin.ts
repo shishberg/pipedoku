@@ -1,7 +1,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { Game } from '../game/game';
 import { rippleSteps, waterWave, winTimeline, type WinView } from '../game/water';
-import { finishedTile } from '../engine/validate';
 
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -20,7 +19,7 @@ export function useWin(game: Game, hooks: { onSolved(): void; onCelebrate(): voi
 
   const stop = game.onSolved((cell) => {
     const size = game.puzzle.size;
-    const tiles = game.board.map((c) => finishedTile(c) ?? 0);
+    const tiles = game.tiles.map((t) => t ?? 0);
     const wave = waterWave(size, tiles, cell);
     const timeline = winTimeline(wave.max, size, reducedMotion());
     playing.value = { animate: true, wave, ripples: rippleSteps(size, tiles, wave.dist), timeline };
@@ -62,7 +61,7 @@ export function useWin(game: Game, hooks: { onSolved(): void; onCelebrate(): voi
     if (!game.locked) return null;
     if (playing.value) return playing.value;
     const size = game.puzzle.size;
-    const tiles = game.board.map((c) => finishedTile(c) ?? 0);
+    const tiles = game.tiles.map((t) => t ?? 0);
     const wave = waterWave(size, tiles, 0);
     return { animate: false, wave, ripples: rippleSteps(size, tiles, wave.dist), timeline: winTimeline(wave.max, size, true) };
   });

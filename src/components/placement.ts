@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef } from 'vue';
 import type { Game } from '../game/game';
 import type { Puzzle } from '../engine/generator';
-import { tileClass, type Tile, type TileClass } from '../engine/tiles';
-import { finishedTile } from '../engine/validate';
+import { DIRS, tileClass, type Tile, type TileClass } from '../engine/tiles';
+import { cellArms, fixedWalls, modelOf, wallIndex } from '../engine/board';
 import { trackGesture } from './pointerGesture';
 
 /** How far above a touch the dragged tile is drawn and aimed from, so a finger does not hide it. */
@@ -47,11 +47,13 @@ export function usePlacement(game: Game) {
   const tiles = hotbarTiles(game.puzzle);
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
-  /** The open cell a hotbar drag would drop on. */
+  /** The cell a hotbar drag would drop on. */
   const hover = ref<number | null>(null);
+  /** True while that drop would be rejected, so the board shows it as blocked. */
+  const blocked = ref(false);
   const armed = computed<Tile | null>(() => (selected.value === null ? null : (tiles[selected.value] ?? null)));
 
-  /** On-screen edge of a cell, from the whole board: a given cell is drawn smaller, so its own box would mislead. */
+  /** On-screen edge of a cell, measured from the whole board. */
   function cellSize(): number {
     const svg = document.querySelector('[data-board] [data-art]')?.closest('svg');
     const span = Number(svg?.getAttribute('viewBox')?.split(/\s+/)[2]);
@@ -68,17 +70,20 @@ export function usePlacement(game: Game) {
       onMove: (x, y) => {
         preview.value = { tile, draft, x, y, px: x, py: y - lift, size };
         const { cell } = point(x, y);
-        hover.value = highlight && cell !== null && game.board[cell]?.kind === 'arms' ? cell : null;
+        hover.value = highlight ? cell : null;
+        blocked.value = highlight && cell !== null && !game.canPlace(cell, tile);
       },
       onEnd: (x, y) => {
         const { cell, onBoard } = point(x, y);
         preview.value = null;
         hover.value = null;
+        blocked.value = false;
         drop(cell, onBoard);
       },
       onCancel: () => {
         preview.value = null;
         hover.value = null;
+        blocked.value = false;
       },
     });
   }
@@ -89,24 +94,27 @@ export function usePlacement(game: Game) {
     armed,
     preview,
     hover,
+    blocked,
     /** Tap on a slot: select it, or deselect it when it was already selected. */
     toggle: (i: number): void => void (selected.value = selected.value === i ? null : i),
     deselect: (): void => void (selected.value = null),
-    /** Pointer down on a slot: dragging it onto an open cell places that tile there. */
+    /** Pointer down on a slot: dragging it onto a cell places that tile there, unless a given blocks it. */
     pressSlot(e: PointerEvent, i: number): void {
       const tile = tiles[i];
       if (tile === undefined || game.locked) return;
       track(e, tile, false, true, true, (cell) => {
-        if (cell !== null && game.board[cell]?.kind === 'arms') game.placeTile(cell, tile);
+        if (cell !== null) game.placeTile(cell, tile);
       });
     },
     /** Pointer down on a board cell: dragging an open cell off the board clears it. */
     pressCell(e: PointerEvent, cell: number): void {
-      const c = game.board[cell];
-      if (c === undefined || c.kind !== 'arms' || game.locked) return;
-      const tile = finishedTile(c);
-      const mask = c.arms.reduce((m, a, d) => (a === 'pipe' ? m | (1 << d) : m), 0);
-      if (tile === null && c.arms.every((a) => a === 'ghost')) return;
+      if (game.puzzle.givens[cell] !== null || game.locked) return;
+      const arms = cellArms(modelOf(game.puzzle), game.board, cell);
+      const tile = game.tiles[cell] ?? null;
+      const mask = arms.reduce((m, a, d) => (a === 'pipe' ? m | (1 << d) : m), 0);
+      const fixed = fixedWalls(game.puzzle);
+      const m = modelOf(game.puzzle);
+      if (tile === null && DIRS.every((d) => fixed[wallIndex(m, cell, d)] !== null || arms[d] === 'ghost')) return;
       track(e, tile ?? mask, tile === null, false, false, (_, onBoard) => {
         if (!onBoard) game.clearCell(cell);
       });
