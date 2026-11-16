@@ -1,6 +1,7 @@
 import { grade } from './grader';
 import { createRng } from './rng';
 import { randomSolution } from './solver';
+import { hasTranslationSymmetry } from './symmetry';
 import { TIERS, type TierId } from './tiers';
 import { tilesOfClasses, type Tile } from './tiles';
 
@@ -25,7 +26,7 @@ export function localDateString(d: Date): string {
 }
 
 /**
- * Deterministic per (tier, seed). Starts from a random full solution and drops givens in random order
+ * Deterministic per (tier, seed). Starts from a random full solution without translation symmetry and drops givens in random order
  * while the tier's grader rules still solve the puzzle, down to the tier's givens floor. The rules only remove
  * candidates no solution can use and the givens come from a real solution, so a full grader solve implies the
  * solution is unique. Removal is monotone (a given that cannot be dropped now cannot be dropped after more are
@@ -35,8 +36,11 @@ export function generate(tier: TierId, seed: string): Puzzle {
   const { size, classes, rules, minGivens } = TIERS[tier];
   const tiles = tilesOfClasses(classes);
   const rng = createRng(seed);
-  const solution = randomSolution({ size, tiles }, rng);
-  if (solution === null) throw new Error(`no solution exists for tier ${tier}`);
+  let solution: Tile[] | null;
+  do {
+    solution = randomSolution({ size, tiles }, rng);
+    if (solution === null) throw new Error(`no solution exists for tier ${tier}`);
+  } while (hasTranslationSymmetry(solution, size));
   const givens: (Tile | null)[] = solution.slice();
   const order = rng.shuffle(Array.from({ length: size * size }, (_, i) => i));
   let remaining = size * size;

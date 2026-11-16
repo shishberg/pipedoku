@@ -37,6 +37,7 @@ Minimal-givens puzzles need deep guessing. The generator adds givens until a hum
 - One puzzle per tier per day. No archive, no "new puzzle" button.
 - The seed is `pipedoku:v1:YYYY-MM-DD:<tier>`, using the browser's local date. Generation is deterministic for a seed (no `Math.random`, no time-based cutoffs).
 - Generation runs in a Web Worker. If a tier's p95 generation time is over about 1 s, precompute that tier offline into JSON with the same generator and fetch it.
+- The generator rejects solutions that map onto themselves under any toroidal translation (for example, every row being the previous row shifted one column) and draws again from the same rng. The solution picker is a shuffled depth-first search and is not uniform, and it favoured these repeated patterns.
 - localStorage keeps the current puzzle (givens and tile set) and the walls per date and tier, so a generator change after a deploy cannot change today's puzzle. Entries for other dates are pruned. A stored puzzle is discarded when its size or tile set no longer matches its tier, so changing a tier spec drops that tier's saves. The last selected tier is remembered. If the tab stays open past midnight, the new day loads when the tab becomes visible again.
 
 ## Interface

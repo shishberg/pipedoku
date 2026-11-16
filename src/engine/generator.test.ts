@@ -3,6 +3,7 @@ import { dailySeed, generate } from './generator';
 import { countSolutions } from './solver';
 import { grade } from './grader';
 import { TIERS, TIER_IDS } from './tiers';
+import { hasTranslationSymmetry } from './symmetry';
 
 describe('dailySeed', () => {
   it('formats the seed', () => {
@@ -40,5 +41,15 @@ describe('generate', () => {
         expect(given).toBeGreaterThanOrEqual(TIERS[tier].minGivens);
       }
     }, 60_000);
+  }
+
+  for (const tier of TIER_IDS) {
+    it(`${tier}: daily solutions have no translation symmetry`, () => {
+      for (let d = 1; d <= 30; d++) {
+        const day = `2026-04-${String(d).padStart(2, '0')}`;
+        const p = generate(tier, `pipedoku:v1:${day}:${tier}`);
+        expect(hasTranslationSymmetry(p.solution, p.size), day).toBe(false);
+      }
+    }, 120_000);
   }
 });
