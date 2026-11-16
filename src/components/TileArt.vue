@@ -5,7 +5,7 @@
  * for cells that are still being filled in.
  */
 import { computed } from 'vue';
-import { armStart as armStartFor, elbowTurns as elbowTurnsFor } from './tileGeometry';
+import { armShine, armStart as armStartFor, collarShine, ELBOW_SHINE_PATH, elbowShine, elbowTurns as elbowTurnsFor } from './tileGeometry';
 import { turn } from './turn';
 import { DIRS, hasArm, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
 
@@ -58,24 +58,25 @@ const centreTurns = computed(() => (hasArm(props.tile, 1) ? 1 : 0));
       </g>
       <g v-if="isElbow" :transform="turn(elbowTurns)">
         <path d="M50 0 A50 50 0 0 0 100 50" class="body pipe-body" />
-        <path d="M58.9 8.7 A42 42 0 0 0 91.3 41.1" class="shine" />
+      </g>
+      <g v-if="isElbow" data-elbow-shine :transform="elbowShine(elbowTurns)">
+        <path :d="ELBOW_SHINE_PATH" class="shine" />
       </g>
       <g v-else>
         <line v-for="d in arms" :key="d" x1="50" :y1="armStart" x2="50" y2="0" :transform="turn(d)" class="body pipe-body" />
         <circle v-for="d in stubArms" :key="`b${d}`" data-dead-end cx="50" :cy="armStart" r="18" :transform="turn(d)" class="cap-body" />
-        <line v-for="d in arms" :key="`s${d}`" x1="42" :y1="armStart - 6" x2="42" y2="16" :transform="turn(d)" class="shine" />
+        <line v-for="d in arms" :key="`s${d}`" v-bind="armShine(d, armStart)" class="shine" />
       </g>
       <g v-for="d in arms" :key="`c${d}`" :data-collar="d" :transform="turn(d)">
         <template v-if="fixed">
           <rect x="15" y="1" width="70" height="14" rx="3.5" class="collar" />
-          <line x1="24" y1="4.5" x2="76" y2="4.5" class="shine thin" />
           <g class="rivets"><circle cx="22" cy="9" r="2.6" /><circle cx="78" cy="9" r="2.6" /></g>
         </template>
         <template v-else>
           <rect x="22" y="2" width="56" height="11" rx="3.5" class="collar" />
-          <line x1="30" y1="5.5" x2="70" y2="5.5" class="shine thin" />
         </template>
       </g>
+      <line v-for="d in arms" :key="`k${d}`" v-bind="collarShine(d, !!fixed)" class="shine thin" />
       <rect v-if="kind === 'straight'" data-centre-collar :transform="turn(centreTurns)" x="23" y="42" width="54" height="16" rx="4" class="collar" />
       <g v-if="hasHub" data-hub>
         <circle cx="50" cy="50" :r="kind === 'draft' ? 15 : 25" :class="kind === 'draft' ? 'collar' : 'collar hub'" />

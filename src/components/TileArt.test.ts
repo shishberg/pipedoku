@@ -46,4 +46,22 @@ describe('TileArt', () => {
     expect(g.findAll('line.round')).toHaveLength(0);
     expect(g.findAll('circle[data-dead-end]')).toHaveLength(2);
   });
+
+  it('never rotates a highlight, so light stays top-left', () => {
+    for (const tile of [1, 2, 4, 8, 3, 6, 12, 9, 5, 10, 7, 11, 13, 14, 15]) {
+      for (const fixed of [false, true]) {
+        const w = mount({ components: { TileArt }, template: '<svg><TileArt :tile="tile" :fixed="fixed" /></svg>', data: () => ({ tile, fixed }) });
+        for (const s of w.findAll('.shine')) {
+          expect(s.attributes('transform')).toBeUndefined();
+          expect(s.element.closest('[transform*="rotate"]:not([data-elbow-shine])')).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('draws the elbow highlight in a translated group that follows the elbow turn', () => {
+    const g = mountArt(6).find('[data-elbow-shine]');
+    expect(g.attributes('transform')).toBe('translate(-8 -8) rotate(90 50 50)');
+    expect(g.find('.shine').exists()).toBe(true);
+  });
 });
