@@ -23,6 +23,13 @@ describe('TileArt', () => {
     }
   });
 
+  it('a fixed tile keeps its class colour', () => {
+    for (const tile of [0, 1, 3, 5, 7, 15]) {
+      const fixed = mount({ components: { TileArt }, template: '<svg><TileArt :tile="tile" fixed /></svg>', data: () => ({ tile }) });
+      expect(fixed.find('[data-tile]').attributes('style')).toBe(mountArt(tile).find('[data-tile]').attributes('style'));
+    }
+  });
+
   it('draws a collar on each arm edge of a finished tile', () => {
     expect(mountArt(7).findAll('[data-collar]').map((c) => c.attributes('data-collar'))).toEqual(['0', '1', '2']);
     expect(mountArt(0).findAll('[data-collar]')).toHaveLength(0);

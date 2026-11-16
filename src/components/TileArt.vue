@@ -9,7 +9,7 @@ import { armShine, armStart as armStartFor, collarShine, ELBOW_SHINE_PATH, elbow
 import { turn } from './turn';
 import { DIRS, hasArm, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
 
-const props = defineProps<{ tile: Tile; draft?: boolean; /** Draws solid metal with bolted flanges: a given that cannot be changed. */ fixed?: boolean }>();
+const props = defineProps<{ tile: Tile; draft?: boolean; /** Draws bolted flanges: a given that cannot be changed. */ fixed?: boolean }>();
 
 const COLOURS: Record<TileClass, string> = {
   empty: 'var(--pipe-violet)',
@@ -24,7 +24,7 @@ const CAP_RIVETS = [[37, 37], [63, 37], [37, 63], [63, 63]] as const;
 
 const cls = computed(() => tileClass(props.tile));
 const kind = computed(() => (props.draft ? 'draft' : cls.value));
-const colour = computed(() => (props.fixed ? 'var(--pipe-steel)' : props.draft ? 'var(--pipe-draft)' : COLOURS[cls.value]));
+const colour = computed(() => (props.draft ? 'var(--pipe-draft)' : COLOURS[cls.value]));
 const arms = computed<Dir[]>(() => DIRS.filter((d) => hasArm(props.tile, d)));
 /** A stub's dead end is a disc, so only that end is rounded and the edge end stays flush with the cell. */
 const stubArms = computed<Dir[]>(() => (kind.value === 'stub' ? arms.value : []));
@@ -144,9 +144,6 @@ const centreTurns = computed(() => (hasArm(props.tile, 1) ? 1 : 0));
 .tile > circle.outline {
   fill: var(--ink);
   stroke: none;
-}
-.fixed .shine {
-  opacity: 0.9;
 }
 .rivets circle {
   fill: var(--bolt);
