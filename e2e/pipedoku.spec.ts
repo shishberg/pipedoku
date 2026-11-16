@@ -85,6 +85,38 @@ test.describe('desktop', () => {
     await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'none');
   });
 
+  test('undo and redo buttons step a wall back and forward', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    const undo = page.locator('[data-undo]');
+    const redo = page.locator('[data-redo]');
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeDisabled();
+    await hit(page, wall.cell, wall.dir).click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await undo.click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'ghost');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'ghost');
+    await expect(undo).toBeDisabled();
+    await redo.click();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
+    await expect(redo).toBeDisabled();
+  });
+
+  test('Ctrl+Z undoes and Ctrl+Shift+Z redoes, without disturbing Shift+arrow', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    await page.locator(`[data-gridcell="${wall.cell}"]`).focus();
+    await page.keyboard.press(`Shift+${['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][wall.dir]}`);
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await page.keyboard.press('Control+z');
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'ghost');
+    await page.keyboard.press('Control+Shift+z');
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+y');
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
+  });
+
   test('a wall beside a given is fixed: no hover, default cursor, and a click does nothing', async ({ page }) => {
     const wall = fixedWallsOf(await savedPuzzle(page))[0]!;
     const zone = hit(page, wall.cell, wall.dir);
@@ -252,6 +284,32 @@ for (const width of [320, 375]) {
   test.describe(`${width}px wide`, () => {
     test.use({ viewport: { width, height: 740 } });
 
+    test('the top bar fits: every control is inside the viewport and none overlap', async ({ page }) => {
+      await page.goto('/');
+      await expect(page.locator('[data-undo]')).toBeVisible();
+      const m = await page.evaluate(() => {
+        const bar = document.querySelector('header')!.getBoundingClientRect();
+        const rects = ['h1', '[data-undo]', '[data-redo]', '[data-reset]', '[data-theme-toggle]'].map((s) => {
+          const r = document.querySelector(s)!.getBoundingClientRect();
+          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+        });
+        return { bar: { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom }, rects, scroll: document.documentElement.scrollWidth, inner: window.innerWidth };
+      });
+      expect(m.scroll).toBeLessThanOrEqual(m.inner);
+      for (const r of m.rects) {
+        expect(r.left).toBeGreaterThanOrEqual(0);
+        expect(r.right).toBeLessThanOrEqual(m.inner);
+        expect(r.left).toBeGreaterThanOrEqual(m.bar.left);
+        expect(r.right).toBeLessThanOrEqual(m.bar.right);
+        expect(r.bottom).toBeLessThanOrEqual(m.bar.bottom);
+      }
+      const overlaps = (a: (typeof m.rects)[0], b: (typeof m.rects)[0]) =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      for (let i = 0; i < m.rects.length; i++) {
+        for (let j = i + 1; j < m.rects.length; j++) expect(overlaps(m.rects[i]!, m.rects[j]!)).toBe(false);
+      }
+    });
+
     test('Hard fits without horizontal scroll and the nine slots share one row', async ({ page }) => {
       await page.goto('/');
       await page.locator('[data-value="hard"]').click();
@@ -303,6 +361,24 @@ test.describe('win', () => {
     await expect(page.locator('[data-water]').first()).toBeAttached();
     await expect(page.locator('[data-water][data-mode="animate"]')).toHaveCount(0);
     await expect(page.locator('[data-piece]')).toHaveCount(0);
+  });
+
+  test('undoing a reset of a solved board shows it finished, with no replay of the win', async ({ page }) => {
+    await page.goto('/');
+    await solve(page);
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible({ timeout: 4000 });
+    // Confetti pieces from the first win stay in the DOM, so tag them: a replay would replace them.
+    await page.locator('[data-piece]').evaluateAll((els) => els.forEach((e) => e.setAttribute('data-old', '')));
+    await page.locator('[data-reset]').click();
+    await page.locator('[data-reset]').click();
+    await expect(page.locator('[data-water]')).toHaveCount(0);
+    await page.locator('[data-undo]').click();
+    await expect(page.locator('[data-water]').first()).toBeAttached();
+    await expect(page.locator('[data-water][data-mode="animate"]')).toHaveCount(0);
+    await expect(page.locator('[data-value="easy"] [data-badge]')).toBeVisible();
+    await page.waitForTimeout(3500);
+    await expect(page.locator('[data-water][data-mode="animate"]')).toHaveCount(0);
+    await expect(page.locator('[data-piece]:not([data-old])')).toHaveCount(0);
   });
 
   test.describe('reduced motion', () => {

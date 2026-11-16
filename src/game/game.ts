@@ -50,8 +50,17 @@ export interface Game {
   canPlace(cell: number, tile: Tile): boolean;
   placeTile(cell: number, tile: Tile): void;
   clearCell(cell: number): void;
+  /** Resets the board to the givens. Undoable, unless the board is already initial. */
   reset(): void;
-  /** Calls `listener` with the edited cell each time an edit solves the puzzle. Returns an unsubscribe function. */
+  /** Restores the board before the last edit or reset. Does nothing while `locked`. */
+  undo(): void;
+  /** Reapplies the last undone change. Does nothing while `locked`, and after any new edit. */
+  redo(): void;
+  /** True when `undo` would act: there is history and the board is not solved. */
+  readonly canUndo: boolean;
+  /** True when `redo` would act: an undo is pending and the board is not solved. */
+  readonly canRedo: boolean;
+  /** Calls `listener` with the edited cell each time an edit solves the puzzle. Undo and redo never call it. Returns an unsubscribe function. */
   onSolved(listener: (cell: number) => void): () => void;
 }
 
@@ -62,24 +71,52 @@ export interface GameOptions {
   onChange?: (state: { board: Walls; solved: boolean }) => void;
 }
 
-/** The one owner of a puzzle's player board. Boards are immutable values, so every edit swaps the whole board. */
+/**
+ * The one owner of a puzzle's player board. Boards are immutable values, so every edit swaps the whole board,
+ * and undo history is two stacks of earlier boards. History is in memory only.
+ */
 export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
   const board = shallowRef<Walls>(options.board ?? initialBoard(puzzle));
   const solved = ref(options.solved ?? false);
   const validation = computed(() => validate(puzzle, board.value));
   const locked = computed(() => validation.value.solved);
   const listeners = new Set<(cell: number) => void>();
+  const past = shallowRef<readonly Walls[]>([]);
+  const future = shallowRef<readonly Walls[]>([]);
   if (locked.value) solved.value = true;
+
+  /** Swaps in `next` and saves it. Returns true if the board is now solved, after marking `solved`. */
+  function commit(next: Walls): boolean {
+    board.value = next;
+    const nowSolved = locked.value;
+    if (nowSolved) solved.value = true;
+    options.onChange?.({ board: next, solved: solved.value });
+    return nowSolved;
+  }
+
+  /** Saves `prev` as an undo step and drops any redo steps. */
+  function record(prev: Walls): void {
+    past.value = [...past.value, prev];
+    future.value = [];
+  }
 
   function edit(cell: number, change: (b: Walls) => Walls): void {
     if (locked.value) return;
-    const next = change(board.value);
-    if (next === board.value) return;
-    board.value = next;
-    const justSolved = locked.value;
-    if (justSolved) solved.value = true;
-    options.onChange?.({ board: next, solved: solved.value });
-    if (justSolved) for (const l of [...listeners]) l(cell);
+    const prev = board.value;
+    const next = change(prev);
+    if (next === prev) return;
+    record(prev);
+    if (commit(next)) for (const l of [...listeners]) l(cell);
+  }
+
+  /** Undo and redo restore a board; they are not new solves, so listeners are not told. */
+  function move(from: typeof past, to: typeof future): void {
+    if (locked.value || from.value.length === 0) return;
+    const prev = board.value;
+    const next = from.value[from.value.length - 1]!;
+    from.value = from.value.slice(0, -1);
+    to.value = [...to.value, prev];
+    commit(next);
   }
 
   return {
@@ -104,8 +141,19 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     placeTile: (cell, tile) => edit(cell, (b) => placeTile(puzzle, b, cell, tile)),
     clearCell: (cell) => edit(cell, (b) => clearCell(puzzle, b, cell)),
     reset() {
-      board.value = initialBoard(puzzle);
-      options.onChange?.({ board: board.value, solved: solved.value });
+      const next = initialBoard(puzzle);
+      const prev = board.value;
+      if (next.every((w, i) => w === prev[i])) return;
+      record(prev);
+      commit(next);
+    },
+    undo: () => move(past, future),
+    redo: () => move(future, past),
+    get canUndo() {
+      return !locked.value && past.value.length > 0;
+    },
+    get canRedo() {
+      return !locked.value && future.value.length > 0;
     },
     onSolved(listener) {
       listeners.add(listener);

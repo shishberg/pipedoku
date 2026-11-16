@@ -169,4 +169,158 @@ describe('createGame', () => {
       expect(g.solved).toBe(true);
     });
   });
+
+  describe('undo and redo', () => {
+    const puzzle = generate('easy', 'game-undo');
+    const open = puzzle.givens.findIndex((x) => x === null);
+
+    it('starts with nothing to undo or redo', () => {
+      const g = createGame(smallPuzzle());
+      expect([g.canUndo, g.canRedo]).toEqual([false, false]);
+      g.undo();
+      g.redo();
+      expect(g.board).toEqual(initialBoard(g.puzzle));
+    });
+
+    it('undoes and redoes a cycled wall', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(5, 1);
+      const after = g.board;
+      expect([g.canUndo, g.canRedo]).toEqual([true, false]);
+      g.undo();
+      expect(g.board).toEqual(initialBoard(g.puzzle));
+      expect([g.canUndo, g.canRedo]).toEqual([false, true]);
+      g.redo();
+      expect(g.board).toBe(after);
+      expect([g.canUndo, g.canRedo]).toEqual([true, false]);
+    });
+
+    it('undoes and redoes a placed tile and a cleared cell, one step at a time', () => {
+      const g = createGame(smallPuzzle());
+      g.placeTile(5, 6);
+      const placed = g.board;
+      g.clearCell(5);
+      g.undo();
+      expect(g.board).toBe(placed);
+      g.undo();
+      expect(g.board).toEqual(initialBoard(g.puzzle));
+      g.redo();
+      expect(g.board).toBe(placed);
+      g.redo();
+      expect(arms(g, 5)).toEqual(ghosts);
+    });
+
+    it('undoes and redoes a reset', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(5, 0);
+      g.placeTile(7, 9);
+      const before = g.board;
+      g.reset();
+      expect(g.board).toEqual(initialBoard(g.puzzle));
+      g.undo();
+      expect(g.board).toBe(before);
+      g.redo();
+      expect(g.board).toEqual(initialBoard(g.puzzle));
+    });
+
+    it('clears redo when a new edit is made', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(5, 0);
+      g.undo();
+      expect(g.canRedo).toBe(true);
+      g.cycleWall(6, 0);
+      expect(g.canRedo).toBe(false);
+      g.redo();
+      expect(arms(g, 5)[0]).toBe('ghost');
+      expect(arms(g, 6)[0]).toBe('pipe');
+    });
+
+    it('records nothing for rejected or unchanged edits, or a reset of the initial board', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(0, 2);
+      g.placeTile(1, 6);
+      g.clearCell(5);
+      g.reset();
+      expect(g.canUndo).toBe(false);
+      g.cycleWall(5, 0);
+      g.undo();
+      g.cycleWall(0, 2);
+      g.reset();
+      expect(g.canRedo).toBe(true);
+    });
+
+    it('keeps nothing from a no-op reset on the redo stack either', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(5, 0);
+      g.reset();
+      g.reset();
+      g.undo();
+      expect(arms(g, 5)[0]).toBe('pipe');
+    });
+
+    it('reports undo and redo to the saver', () => {
+      const boards: unknown[] = [];
+      const g = createGame(smallPuzzle(), { onChange: (s) => boards.push(s.board) });
+      g.cycleWall(5, 0);
+      const edited = g.board;
+      g.undo();
+      g.redo();
+      expect(boards).toHaveLength(3);
+      expect(boards[1]).toEqual(initialBoard(g.puzzle));
+      expect(boards[2]).toBe(edited);
+    });
+
+    it('cannot undo while the board is solved, until it is reset', () => {
+      const g = createGame(puzzle);
+      solve(g);
+      const solvedBoard = g.board;
+      expect(g.canUndo).toBe(false);
+      g.undo();
+      expect(g.board).toBe(solvedBoard);
+      g.reset();
+      expect(g.canUndo).toBe(true);
+    });
+
+    it('undoing a reset of a solved board locks it again without firing onSolved', () => {
+      const g = createGame(puzzle);
+      solve(g);
+      const solvedBoard = g.board;
+      g.reset();
+      const cells: number[] = [];
+      g.onSolved((c) => cells.push(c));
+      g.undo();
+      expect(g.board).toBe(solvedBoard);
+      expect(g.locked).toBe(true);
+      expect(g.solved).toBe(true);
+      expect(cells).toEqual([]);
+    });
+
+    it('calls onChange with solved when undo lands on a solved board', () => {
+      const states: { solved: boolean }[] = [];
+      const h = createGame(puzzle, { onChange: (st) => states.push(st) });
+      solve(h);
+      h.reset();
+      states.length = 0;
+      h.undo();
+      expect(states).toHaveLength(1);
+      expect(states[0]!.solved).toBe(true);
+    });
+
+    it('does not redo while locked', () => {
+      const g = createGame(puzzle);
+      solve(g);
+      const solvedBoard = g.board;
+      g.reset();
+      g.undo();
+      expect(g.canRedo).toBe(false);
+      g.redo();
+      expect(g.board).toBe(solvedBoard);
+    });
+
+    it('starts without history from a saved board', () => {
+      const g = createGame(puzzle, { board: createGame(puzzle).board });
+      g.cycleWall(open, 0);
+      expect(g.canUndo).toBe(true);
+    });
+  });
 });

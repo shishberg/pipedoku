@@ -17,8 +17,10 @@ const frees = open.filter((c) => [0, 1, 2, 3].every((d) => puzzle.givens[model.n
 const DAY = localDateString(new Date(2030, 0, 2));
 const today = () => DAY;
 
+const mounted: VueWrapper[] = [];
 const start = async (store: Store = createStore(memoryBackend())) => {
   const wrapper = mount(App, { props: { loader: { load: async () => puzzle }, store, today }, attachTo: document.body });
+  mounted.push(wrapper);
   await flushPromises();
   return { wrapper, store };
 };
@@ -29,6 +31,7 @@ const armsOf = (w: VueWrapper, cell: number) =>
 const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
 
 afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount();
   document.body.innerHTML = '';
   vi.useRealTimers();
 });
@@ -312,5 +315,160 @@ describe('pointer drags', () => {
     window.dispatchEvent(pointer('pointermove', 100, 300));
     await flushPromises();
     expect(wrapper.find('[data-drag-preview]').attributes('style')).toContain('width: 100px');
+  });
+});
+
+describe('undo and redo', () => {
+  const undo = (w: VueWrapper) => w.find('[data-undo]');
+  const redo = (w: VueWrapper) => w.find('[data-redo]');
+  const key = (init: KeyboardEventInit): KeyboardEvent => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    document.dispatchEvent(e);
+    return e;
+  };
+
+  it('has labelled buttons that start disabled', async () => {
+    const { wrapper } = await start();
+    expect(undo(wrapper).attributes('aria-label')).toBe('Undo');
+    expect(redo(wrapper).attributes('aria-label')).toBe('Redo');
+    expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
+    expect(redo(wrapper).attributes('aria-disabled')).toBe('true');
+  });
+
+  it('is disabled while no game has loaded', () => {
+    const wrapper = mount(App, {
+      props: { loader: { load: () => new Promise(() => undefined) }, store: createStore(memoryBackend()), today },
+      attachTo: document.body,
+    });
+    mounted.push(wrapper);
+    expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
+    expect(redo(wrapper).attributes('aria-disabled')).toBe('true');
+  });
+
+  it('undoes and redoes a wall with the buttons, enabling each when it can act', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+    expect(undo(wrapper).attributes('aria-disabled')).toBeUndefined();
+    expect(redo(wrapper).attributes('aria-disabled')).toBe('true');
+    await undo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(ghosts);
+    expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
+    expect(redo(wrapper).attributes('aria-disabled')).toBeUndefined();
+    await redo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+  });
+
+  it('undoes a reset', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    await wrapper.find('[data-reset]').trigger('click');
+    await wrapper.find('[data-reset]').trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(ghosts);
+    await undo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+  });
+
+  it('keeps each tier\'s history separate', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    await wrapper.findAll('[data-value]')[1]!.trigger('click');
+    await flushPromises();
+    expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
+    await wrapper.findAll('[data-value]')[0]!.trigger('click');
+    await flushPromises();
+    expect(undo(wrapper).attributes('aria-disabled')).toBeUndefined();
+  });
+
+  it('undoes on Ctrl+Z or Cmd+Z, and redoes on Ctrl+Shift+Z, Cmd+Shift+Z or Ctrl+Y', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    const arm = () => armsOf(wrapper, frees[0]!)[0];
+    expect(key({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(true);
+    await flushPromises();
+    expect(arm()).toBe('ghost');
+    expect(key({ key: 'z', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+    key({ key: 'z', metaKey: true });
+    await flushPromises();
+    expect(arm()).toBe('ghost');
+    key({ key: 'Z', metaKey: true, shiftKey: true });
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+    key({ key: 'z', ctrlKey: true });
+    await flushPromises();
+    key({ key: 'y', ctrlKey: true });
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+  });
+
+  it('leaves other keys alone, and does not prevent default when there is nothing to undo', async () => {
+    const { wrapper } = await start();
+    expect(key({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(false);
+    await hit(wrapper, frees[0]!).trigger('click');
+    expect(key({ key: 'z' }).defaultPrevented).toBe(false);
+    expect(key({ key: 'ArrowUp', shiftKey: true }).defaultPrevented).toBe(false);
+    expect(key({ key: 'z', ctrlKey: true, altKey: true }).defaultPrevented).toBe(false);
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+  });
+
+  it('undoes with Ctrl+Z on a non-Latin layout, where key is not z', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    const arm = () => armsOf(wrapper, frees[0]!)[0];
+    expect(key({ key: 'я', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(true);
+    await flushPromises();
+    expect(arm()).toBe('ghost');
+    key({ key: 'Я', code: 'KeyZ', ctrlKey: true, shiftKey: true });
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+    key({ key: 'н', code: 'KeyY', ctrlKey: true });
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+    key({ key: 'z', code: 'KeyZ', ctrlKey: true });
+    await flushPromises();
+    key({ key: 'н', code: 'KeyY', ctrlKey: true });
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+  });
+
+  it('follows the typed letter on a Latin layout where Z is not on KeyZ (AZERTY)', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    const arm = () => armsOf(wrapper, frees[0]!)[0];
+    expect(key({ key: 'w', code: 'KeyZ', ctrlKey: true }).defaultPrevented).toBe(false);
+    await flushPromises();
+    expect(arm()).toBe('pipe');
+    expect(key({ key: 'z', code: 'KeyW', ctrlKey: true }).defaultPrevented).toBe(true);
+    await flushPromises();
+    expect(arm()).toBe('ghost');
+  });
+
+  it('keeps focus on Undo after the last undo, and the click then does nothing', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    const el = undo(wrapper).element as HTMLButtonElement;
+    el.focus();
+    await undo(wrapper).trigger('click');
+    expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
+    expect(undo(wrapper).attributes('disabled')).toBeUndefined();
+    expect(document.activeElement).toBe(el);
+    await redo(wrapper).trigger('click');
+    await undo(wrapper).trigger('click');
+    await undo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)).toEqual(ghosts);
+    await redo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+    await redo(wrapper).trigger('click');
+    expect(armsOf(wrapper, frees[0]!)[0]).toBe('pipe');
+    expect(redo(wrapper).attributes('aria-disabled')).toBe('true');
+  });
+
+  it('stops listening once unmounted', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!).trigger('click');
+    wrapper.unmount();
+    expect(key({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(false);
   });
 });

@@ -42,4 +42,24 @@ describe('useWin', () => {
     host(game, hooks).unmount();
     expect(hooks.onCelebrate).not.toHaveBeenCalled();
   });
+
+  it('shows the finished board without replaying the win when undo lands on a solved board', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const game = createGame(generate('easy', 'play-seed'));
+    const hooks = { onSolved: vi.fn(), onCelebrate: vi.fn() };
+    const wrapper = host(game, hooks);
+    solve(game);
+    await vi.advanceTimersByTimeAsync(3000);
+    game.reset();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.win).toBeNull();
+    game.undo();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.win).not.toBeNull();
+    expect(wrapper.vm.win!.animate).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(hooks.onSolved).toHaveBeenCalledOnce();
+    expect(hooks.onCelebrate).toHaveBeenCalledOnce();
+    expect(wrapper.vm.burst).toBe(1);
+  });
 });
