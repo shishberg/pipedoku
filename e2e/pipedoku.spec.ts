@@ -90,11 +90,13 @@ test.describe('desktop', () => {
     const zone = hit(page, wall.cell, wall.dir);
     await expect(zone).toHaveClass(/fixed/);
     expect(await zone.evaluate((el) => getComputedStyle(el).cursor)).toBe('default');
-    const before = await board(page).innerHTML();
+    // The click may move keyboard focus (roving tabindex), so compare wall states, not the markup.
+    const states = () => page.locator('[data-arm]').evaluateAll((els) => els.map((e) => e.getAttribute('data-state')));
+    const before = await states();
     await zone.hover();
     await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
     await zone.click();
-    expect(await board(page).innerHTML()).toBe(before);
+    expect(await states()).toEqual(before);
   });
 
   test('hovering a free wall lights both triangles of it', async ({ page }) => {
@@ -215,7 +217,7 @@ for (const [name, width, height] of VIEWPORTS) {
   test.describe(name, () => {
     test.use({ viewport: { width, height } });
 
-    for (const tier of ['easy', 'expert']) {
+    for (const tier of ['easy', 'hard']) {
       test(`${tier}: title, board and hotbar fit without scrolling`, async ({ page }) => {
         await page.goto('/');
         await page.locator(`[data-value="${tier}"]`).click();
@@ -250,9 +252,9 @@ for (const width of [320, 375]) {
   test.describe(`${width}px wide`, () => {
     test.use({ viewport: { width, height: 740 } });
 
-    test('Expert fits without horizontal scroll and the nine slots share one row', async ({ page }) => {
+    test('Hard fits without horizontal scroll and the nine slots share one row', async ({ page }) => {
       await page.goto('/');
-      await page.locator('[data-value="expert"]').click();
+      await page.locator('[data-value="hard"]').click();
       await expect(page.locator('[data-slot]')).toHaveCount(9);
       const metrics = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,

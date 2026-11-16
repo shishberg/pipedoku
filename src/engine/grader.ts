@@ -82,7 +82,6 @@ const single: Rule = (m, cands) => {
 };
 
 const hidden: Rule = (m, cands) => {
-  if (!m.hiddenApplies) return 0;
   let changes = 0;
   for (const line of m.lines) {
     let once = 0;
@@ -183,7 +182,7 @@ function hiddenSubsets(m: Model, cands: Uint16Array): number {
 const subset: Rule = (m, cands) => {
   const a = nakedSubsets(m, cands);
   if (a !== 0) return a;
-  return m.hiddenApplies ? hiddenSubsets(m, cands) : 0;
+  return hiddenSubsets(m, cands);
 };
 
 const RULES: Record<Exclude<RuleId, 'probe'>, Rule> = { edge, single, hidden, agree, subset };

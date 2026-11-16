@@ -4,7 +4,7 @@ import { randomSolution } from './solver';
 import { createRng } from './rng';
 import { tilesOfClasses } from './tiles';
 
-const spec = { size: 6, tiles: tilesOfClasses(['L', 'T']) };
+const spec = { size: 8, tiles: tilesOfClasses(['L', 'T']) };
 
 describe('grader', () => {
   it('solves a fully given grid with no deductions', () => {
@@ -15,7 +15,7 @@ describe('grader', () => {
   });
 
   it('does not solve an empty grid with only the basic rules', () => {
-    const r = grade({ ...spec, givens: new Array(36).fill(null) }, ['edge', 'single']);
+    const r = grade({ ...spec, givens: new Array(64).fill(null) }, ['edge', 'single']);
     expect(r.solved).toBe(false);
   });
 
@@ -29,17 +29,17 @@ describe('grader', () => {
   });
 
   it('reports a contradiction for inconsistent givens', () => {
-    const givens: (number | null)[] = new Array(36).fill(null);
+    const givens: (number | null)[] = new Array(64).fill(null);
     givens[0] = 3;
     givens[1] = 3;
     expect(grade({ ...spec, givens }, ['edge', 'single']).solved).toBe(false);
   });
 
   it('keeps one entry per cell when a given is not in the tile set', () => {
-    const givens: (number | null)[] = new Array(36).fill(null);
+    const givens: (number | null)[] = new Array(64).fill(null);
     givens[0] = 0;
     const r = grade({ ...spec, givens }, ['edge', 'single']);
     expect(r.solved).toBe(false);
-    expect(r.tiles).toEqual(new Array(36).fill(null));
+    expect(r.tiles).toEqual(new Array(64).fill(null));
   });
 });

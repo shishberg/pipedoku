@@ -56,7 +56,6 @@ function propagate(m: Model, ws: Workspace, cands: Uint16Array): boolean {
         }
       }
     }
-    if (!m.hiddenApplies) return true;
     let changed = false;
     for (const line of m.lines) {
       let once = 0;

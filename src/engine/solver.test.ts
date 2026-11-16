@@ -12,8 +12,8 @@ describe('solver', () => {
     expect(countSolutions(spec, none(4), 1000)).toBe(16);
   });
 
-  it('finds 0 solutions for 7x7 with L+T', () => {
-    const spec = { size: 7, tiles: tilesOfClasses(['L', 'T']) };
+  it('finds 0 solutions for 7x7 with empty+straight+T', () => {
+    const spec = { size: 7, tiles: tilesOfClasses(['empty', 'straight', 'T']) };
     expect(countSolutions(spec, none(7), 2)).toBe(0);
   });
 
@@ -41,7 +41,7 @@ describe('solver', () => {
   });
 
   it('randomSolution varies with the seed', () => {
-    const spec = { size: 6, tiles: tilesOfClasses(['L', 'T']) };
+    const spec = { size: 8, tiles: tilesOfClasses(['L', 'T']) };
     const seen = new Set<string>();
     for (let i = 0; i < 5; i++) seen.add(JSON.stringify(randomSolution(spec, createRng('v' + i))));
     expect(seen.size).toBeGreaterThan(1);

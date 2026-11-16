@@ -16,15 +16,12 @@ export interface Model {
   lines: Int32Array[];
   /** For each cell, the cells sharing its row or column, excluding itself. */
   peers: Int32Array[];
-  /** True when every tile must appear once per row and column. */
-  hiddenApplies: boolean;
   tileIndex: Int8Array;
 }
 
-export function buildModel(size: number, tiles: readonly Tile[]): Model {
-  const cells = size * size;
-  const k = tiles.length;
-  const neighbour = new Int32Array(cells * 4);
+/** Wrapped neighbours of each cell: `neighbour[cell * 4 + dir]`. Independent of the tile set. */
+export function neighbourTable(size: number): Int32Array {
+  const neighbour = new Int32Array(size * size * 4);
   for (let r = 0; r < size; r++) {
     for (let c = 0; c < size; c++) {
       const i = r * size + c;
@@ -34,6 +31,14 @@ export function buildModel(size: number, tiles: readonly Tile[]): Model {
       neighbour[i * 4 + 3] = r * size + ((c + size - 1) % size);
     }
   }
+  return neighbour;
+}
+
+export function buildModel(size: number, tiles: readonly Tile[]): Model {
+  const cells = size * size;
+  if (tiles.length !== size) throw new Error(`a ${size}x${size} grid needs ${size} tiles, got ${tiles.length}`);
+  const k = tiles.length;
+  const neighbour = neighbourTable(size);
   const withArm = new Uint16Array(4);
   const withoutArm = new Uint16Array(4);
   const full = (1 << k) - 1;
@@ -57,7 +62,7 @@ export function buildModel(size: number, tiles: readonly Tile[]): Model {
   }
   const tileIndex = new Int8Array(16).fill(-1);
   tiles.forEach((t, i) => (tileIndex[t] = i));
-  return { size, cells, tiles, full, neighbour, withArm, withoutArm, lines, peers, hiddenApplies: k === size, tileIndex };
+  return { size, cells, tiles, full, neighbour, withArm, withoutArm, lines, peers, tileIndex };
 }
 
 /** Candidate masks from givens, or null when a given is not in the tile set. */

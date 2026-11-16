@@ -1,5 +1,5 @@
 // Renders the Pipedoku card image for the home page: ../../www/content/links/pipedoku/feature.png.
-// Run: pnpm --filter pipedoku screenshot [easy|medium|hard|expert]
+// Run: pnpm --filter pipedoku screenshot [easy|medium|hard]
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';

@@ -1,4 +1,4 @@
-import { getModel } from '../engine/model';
+import { neighbourTable } from '../engine/model';
 import { DIRS, hasArm, opposite, type Dir, type Tile } from '../engine/tiles';
 
 
@@ -24,7 +24,7 @@ function gap(size: number, a: number, b: number): number {
  * Pipe networks the start cannot reach are flooded afterwards, each from its cell nearest the start.
  */
 export function waterWave(size: number, tiles: readonly Tile[], start: number): Wave {
-  const neighbours = getModel(size, []).neighbour;
+  const neighbours = neighbourTable(size);
   const dist = tiles.map(() => -1);
   const entry = tiles.map((): Dir | null => null);
   let max = 0;

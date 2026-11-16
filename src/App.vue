@@ -15,7 +15,6 @@ const LABELS: Record<TierId, string> = {
   easy: 'Easy',
   medium: 'Medium',
   hard: 'Hard',
-  expert: 'Expert',
 };
 
 const tiers = TIER_IDS.map((id) => ({ value: id, label: LABELS[id] }));

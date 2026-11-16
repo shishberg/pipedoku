@@ -37,4 +37,8 @@ describe('tiles', () => {
       for (const t of set) for (const r of rotations(t)) expect(set.has(r)).toBe(true);
     }
   });
+
+  it('every tier set has as many tiles as the grid has columns', () => {
+    for (const id of TIER_IDS) expect(tilesOfClasses(TIERS[id].classes)).toHaveLength(TIERS[id].size);
+  });
 });

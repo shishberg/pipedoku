@@ -23,12 +23,12 @@ const stubLoader = (): PuzzleLoader & { calls: string[] } => {
 };
 
 describe('App', () => {
-  it('shows the title and the four tiers, with the first selected', async () => {
+  it('shows the title and the three tiers, with the first selected', async () => {
     const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('h1').text()).toBe('Pipedoku');
     const tiers = wrapper.findAll('[data-value]');
-    expect(tiers.map((t) => t.text())).toEqual(['Easy', 'Medium', 'Hard', 'Expert']);
-    expect(tiers.map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
+    expect(tiers.map((t) => t.text())).toEqual(['Easy', 'Medium', 'Hard']);
+    expect(tiers.map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'false', 'false']);
   });
 
   it('names the difficulty group and builds it from the engine tiers', () => {
@@ -56,12 +56,12 @@ describe('App', () => {
     const wrapper = mountApp({ loader });
     await flushPromises();
     await wrapper.find('[data-hit][data-cell="5"][data-dir="0"]').trigger('click');
-    await wrapper.findAll('[data-value]')[3]!.trigger('click');
+    await wrapper.findAll('[data-value]')[2]!.trigger('click');
     await flushPromises();
-    expect(loader.calls).toEqual(['easy', 'expert']);
+    expect(loader.calls).toEqual(['easy', 'hard']);
     await wrapper.findAll('[data-value]')[0]!.trigger('click');
     await flushPromises();
-    expect(loader.calls).toEqual(['easy', 'expert']);
+    expect(loader.calls).toEqual(['easy', 'hard']);
     expect(wrapper.find('[data-art] [data-cell="5"] [data-arm][data-dir="0"]').attributes('data-state')).toBe('pipe');
   });
 
@@ -69,7 +69,7 @@ describe('App', () => {
     const puzzle = generate('easy', 'test-seed');
     const wrapper = mountApp({ loader: { load: async () => puzzle } });
     await flushPromises();
-    expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(36);
+    expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(64);
     expect(wrapper.findAll('[data-art] [data-view="given"]').length).toBe(puzzle.givens.filter((g) => g !== null).length);
   });
 

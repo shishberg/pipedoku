@@ -37,6 +37,15 @@ describe('store', () => {
     expect(store.load('2026-11-16', 'easy')).toBeNull();
   });
 
+  it.each([
+    ['another grid size', { ...puzzle, size: 6, givens: new Array(36).fill(null), solution: new Array(36).fill(0) }],
+    ['another tile set', { ...puzzle, tiles: puzzle.tiles.slice(1) }],
+    ['a reordered tile set', { ...puzzle, tiles: [...puzzle.tiles].reverse() }],
+  ])('discards a puzzle with %s from the tier spec', (_, p) => {
+    const raw = JSON.stringify({ puzzle: p, walls: initialBoard(puzzle), solved: false });
+    expect(createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy')).toBeNull();
+  });
+
   it('discards walls that do not fit the puzzle', () => {
     const short: Walls = progress().walls.slice(1);
     const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), walls: short }) }));
@@ -94,8 +103,8 @@ describe('store', () => {
     const backend = memoryBackend();
     const store = createStore(backend);
     expect(store.lastTier()).toBeNull();
-    store.setLastTier('expert');
-    expect(store.lastTier()).toBe('expert');
+    store.setLastTier('hard');
+    expect(store.lastTier()).toBe('hard');
     backend.setItem('pipedoku:v1:tier', 'nonsense');
     expect(store.lastTier()).toBeNull();
   });

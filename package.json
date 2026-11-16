@@ -8,6 +8,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "bench": "tsx bench/bench.ts",
+    "survey": "tsx bench/survey.ts",
     "test:e2e": "playwright test",
     "screenshot": "tsx scripts/screenshot.ts"
   },
