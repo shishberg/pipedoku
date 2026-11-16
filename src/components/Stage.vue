@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Sizes a square board to the room left in the viewport. The board goes in the `board` slot and whatever sits
- * beside it (below it, or to its right on a landscape phone) in `below`. The measured size is `--board` on the root.
+ * beside it (below it, or to its right in the row layout) in `below`. The measured size is `--board` on the root.
  */
 import { injectLayout } from '@shishberg/ui';
 import { onMounted, onUnmounted, ref, watch } from 'vue';
@@ -25,7 +25,11 @@ function measure(): void {
   const fit = (room: number): number => Math.max(0, Math.floor(Math.min(room, MAX)));
   let board: number;
   if (layout.value === 'row') {
-    const side = below.value ? below.value.offsetWidth + SHADOW_X + gap : 0;
+    // The hotbar fills what the board leaves, so its current width depends on the answer. Its minimum width
+    // (CSS `min-width`, resolved to px) does not, so the board is sized from that and `--board` is written once.
+    const probe = below.value?.firstElementChild;
+    const min = probe ? parseFloat(getComputedStyle(probe).minWidth) || 0 : 0;
+    const side = below.value ? min + SHADOW_X + gap : 0;
     board = fit(Math.min(w - side - SHADOW_X, h - SHADOW_Y));
   } else {
     // The hotbar is as wide as the board and its slots scale with it, so its height depends on the answer: a few passes settle it.
@@ -73,8 +77,10 @@ watch(layout, measure, { flush: 'post' });
 [data-layout='row'] .stage {
   --hotbar-width: auto;
   --hotbar-columns: 2;
+  --slot-min: min(40px, var(--slot-max));
   --slot-max: min(76px, calc((100dvh - 7.5rem) / 5));
   flex-direction: row;
+  align-items: flex-start;
   gap: var(--space-5);
 }
 </style>

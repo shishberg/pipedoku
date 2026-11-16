@@ -74,7 +74,7 @@ const tier = computed<TierId>({
 </script>
 
 <template>
-  <AppShell title="Pipedoku">
+  <AppShell class="pipedoku" title="Pipedoku">
     <template #actions>
       <IconButton label="Undo" data-undo :aria-disabled="session.current?.canUndo ? undefined : 'true'" @click="onUndo">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -115,6 +115,15 @@ const tier = computed<TierId>({
 </template>
 
 <style scoped>
+/* In the side-header layout the shell is as wide as its header, a full-size board and the hotbar, so they sit together. */
+.pipedoku {
+  --board-max: 640px;
+  --board-shadow: 6px;
+  --hotbar-room: 200px;
+  --shell-side-max: calc(
+    2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--board-shadow) + var(--hotbar-room) + 2 * var(--space-5)
+  );
+}
 .loading {
   aspect-ratio: 1;
   animation: pulse 1.2s ease-in-out infinite alternate;

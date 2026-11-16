@@ -237,6 +237,11 @@ test.describe('desktop', () => {
 });
 
 const VIEWPORTS: [string, number, number][] = [
+  ['small landscape phone 568x320', 568, 320],
+  ['landscape phone 667x375', 667, 375],
+  ['small laptop 900x500', 900, 500],
+  ['small laptop 1024x600', 1024, 600],
+  ['laptop 1280x680', 1280, 680],
   ['laptop 1280x800', 1280, 800],
   ['laptop 1440x900', 1440, 900],
   ['iPhone SE 375x667', 375, 667],
@@ -279,6 +284,127 @@ for (const [name, width, height] of VIEWPORTS) {
     }
   });
 }
+
+/** Viewport, the smallest board that fits it, and the smallest slot: 40px, or less where the height cannot hold five rows of 40. */
+const ROW_VIEWPORTS: [number, number, number][] = [
+  [568, 320, 140],
+  [667, 375, 230],
+  [844, 390, 330],
+  [900, 500, 400],
+  [1024, 600, 480],
+  [1280, 680, 560],
+  [1440, 800, 560],
+];
+
+const measureLayout = (page: import('@playwright/test').Page) =>
+  page.evaluate(() => {
+    const rect = (s: string) => {
+      const r = document.querySelector(s)!.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const slots = [...document.querySelectorAll('[data-slot]')].map((e) => e.getBoundingClientRect());
+    return {
+      layout: document.querySelector('.shell')!.getAttribute('data-layout'),
+      bar: rect('header'),
+      board: rect('[data-board]'),
+      hotbar: rect('[role="toolbar"]'),
+      slots: slots.map((r) => ({ width: r.width, height: r.height })),
+      scrollW: document.documentElement.scrollWidth,
+      scrollH: document.documentElement.scrollHeight,
+      w: window.innerWidth,
+      h: window.innerHeight,
+    };
+  });
+
+for (const [width, height, leastBoard] of ROW_VIEWPORTS) {
+  test.describe(`side header ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    for (const tier of ['easy', 'medium', 'hard']) {
+      test(`${tier}: slots stay tappable and nothing overflows`, async ({ page }) => {
+        await page.goto('/');
+        await page.locator(`[data-value="${tier}"]`).click();
+        await expect(page.locator('[data-slot]').first()).toBeVisible();
+        const m = await measureLayout(page);
+        expect(m.layout).toBe('row');
+        const least = 40;
+        for (const s of m.slots) {
+          expect(s.width).toBeGreaterThanOrEqual(least);
+          expect(Math.abs(s.width - s.height)).toBeLessThan(1);
+        }
+        expect(m.board.width).toBeGreaterThanOrEqual(leastBoard);
+        expect(m.bar.right).toBeLessThanOrEqual(m.board.left);
+        expect(m.bar.left).toBeGreaterThanOrEqual(0);
+        expect(m.bar.bottom).toBeLessThanOrEqual(m.h);
+        expect(m.hotbar.bottom).toBeLessThanOrEqual(m.h);
+        expect(m.hotbar.right).toBeLessThanOrEqual(m.w);
+        expect(m.board.bottom).toBeLessThanOrEqual(m.h);
+        expect(m.board.right).toBeLessThan(m.hotbar.left);
+        expect(m.scrollW).toBeLessThanOrEqual(m.w);
+        expect(m.scrollH).toBeLessThanOrEqual(m.h);
+        // Nothing in the header pokes out of it.
+        const escaped = await page.evaluate(() => {
+          const bar = document.querySelector('header')!.getBoundingClientRect();
+          return [...document.querySelectorAll('header h1, header button')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.left < bar.left || r.right > bar.right || r.top < bar.top || r.bottom > bar.bottom;
+          }).length;
+        });
+        expect(escaped).toBe(0);
+      });
+    }
+  });
+}
+
+for (const [width, height] of [
+  [1280, 680],
+  [1440, 800],
+]) {
+  test.describe(`laptop ${width}x${height}`, () => {
+    test.use({ viewport: { width: width!, height: height! } });
+
+    test('the header sits left of a large board and the tops line up', async ({ page }) => {
+      await page.goto('/');
+      await expect(page.locator('[data-slot]').first()).toBeVisible();
+      const m = await measureLayout(page);
+      expect(m.layout).toBe('row');
+      expect(m.board.width).toBeGreaterThanOrEqual(560);
+      expect(m.bar.right).toBeLessThanOrEqual(m.board.left);
+      expect(Math.abs(m.bar.top - m.board.top)).toBeLessThanOrEqual(3);
+      expect(Math.abs(m.bar.top - m.hotbar.top)).toBeLessThanOrEqual(3);
+    });
+  });
+}
+
+for (const [width, height] of [
+  [1728, 1000],
+  [1024, 768],
+  [390, 844],
+]) {
+  test(`${width}x${height} keeps the header above the board`, async ({ page }) => {
+    await page.setViewportSize({ width: width!, height: height! });
+    await page.goto('/');
+    await expect(page.locator('.shell')).toHaveAttribute('data-layout', 'column');
+  });
+}
+
+test('resizing from a wide viewport to a small one and back gives the sizes of a fresh load', async ({ page }) => {
+  const sizes = async () => {
+    const m = await measureLayout(page);
+    return { board: Math.round(m.board.width), slot: Math.round(m.slots[0]!.width), layout: m.layout };
+  };
+  await page.setViewportSize({ width: 900, height: 500 });
+  await page.goto('/');
+  await expect(page.locator('[data-slot]').first()).toBeVisible();
+  const direct = await sizes();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect.poll(async () => (await sizes()).board).toBeGreaterThan(direct.board);
+  await page.setViewportSize({ width: 900, height: 500 });
+  await expect.poll(sizes).toEqual(direct);
+  await page.setViewportSize({ width: 1280, height: 680 });
+  await page.setViewportSize({ width: 900, height: 500 });
+  await expect.poll(sizes).toEqual(direct);
+});
 
 for (const width of [320, 375]) {
   test.describe(`${width}px wide`, () => {
