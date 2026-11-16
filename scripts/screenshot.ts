@@ -1,6 +1,8 @@
 // Renders the Pipedoku card image for the home page: ../../www/content/links/pipedoku/feature.png.
+// The image is the game board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the
+// board, so the 3:2 card image has no bars and no partly cut cells. The board is partly filled.
 // Run: pnpm --filter pipedoku screenshot [easy|medium|hard]
-import { chromium } from '@playwright/test';
+import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { TIER_IDS } from '../src/engine/tiers';
@@ -13,20 +15,17 @@ if (!(TIER_IDS as readonly string[]).includes(TIER)) {
 }
 const FROZEN = new Date('2026-06-15T09:00:00');
 const FILLED = 0.65;
-// 3:2, at 1.5x so the 800x533 layout renders as a 1200x800 image.
-const VIEWPORT = { width: 800, height: 533 };
+const IMAGE = { width: 1200, height: 800 };
+// The block of cells in the image, 3:2 so square cells fill it exactly.
+const BLOCK = { cols: 6, rows: 4 };
+const VIEWPORT = { width: 800, height: 900 };
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = fileURLToPath(new URL('../../../www/content/links/pipedoku/feature.png', import.meta.url));
 
-const server = await createServer({ root: APP_ROOT, server: { port: 0 }, logLevel: 'error' });
-try {
-  await server.listen();
-  const url = server.resolvedUrls?.local[0];
-  if (!url) throw new Error('dev server has no URL');
-
-  const browser = await chromium.launch();
+/** Fills part of the board and returns a PNG of the block of cells, at 3x. */
+async function renderBlock(browser: Browser, url: string): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 3, colorScheme: 'light' });
   try {
-    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1.5, colorScheme: 'light' });
     const page = await context.newPage();
     await page.clock.setFixedTime(FROZEN);
     await page.addInitScript(() => localStorage.setItem('shishberg:theme', 'light'));
@@ -52,14 +51,53 @@ try {
       for (const i of targets) await hit(page, i).click();
     }
 
-    const first = slot(page, order.indexOf([...byTile.keys()][0]!));
-    if ((await first.getAttribute('aria-pressed')) !== 'true') await first.click();
+    // Drop the armed hotbar tile and move the pointer away, so no hover or drop highlight is in the image.
+    await page.keyboard.press('Escape');
     await page.mouse.move(0, 0);
     await cell(page, cells[cells.length - 1]!).waitFor();
-    await page.locator(`[data-slot="${order.indexOf([...byTile.keys()][0]!)}"][aria-pressed="true"]`).waitFor();
+    await page.locator('[data-slot][aria-pressed="true"]').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.getAnimations().length === 0);
-    await page.screenshot({ path: OUT });
-    console.log(`${TIER}: filled ${cells.length} of ${open.length} open cells -> ${OUT}`);
+
+    // The board picture is square and its viewBox starts at minus the wrap strip, so cell (0, 0) sits at -vb.x.
+    const size = Math.sqrt(puzzle.givens.length);
+    const col0 = Math.floor((size - BLOCK.cols) / 2);
+    const row0 = Math.floor((size - BLOCK.rows) / 2);
+    const art = await page.locator('[data-board] svg.art').evaluate((el) => {
+      const svg = el as unknown as SVGSVGElement;
+      const r = svg.getBoundingClientRect();
+      return { x: r.x, y: r.y, unit: r.width / svg.viewBox.baseVal.width, vbx: svg.viewBox.baseVal.x };
+    });
+    const px = 100 * art.unit;
+    const clip = {
+      x: art.x - art.vbx * art.unit + col0 * px,
+      y: art.y - art.vbx * art.unit + row0 * px,
+      width: BLOCK.cols * px,
+      height: BLOCK.rows * px,
+    };
+    console.log(`${TIER}: filled ${cells.length} of ${open.length} open cells`);
+    return await page.screenshot({ clip });
+  } finally {
+    await context.close();
+  }
+}
+
+const server = await createServer({ root: APP_ROOT, server: { port: 0 }, logLevel: 'error' });
+try {
+  await server.listen();
+  const url = server.resolvedUrls?.local[0];
+  if (!url) throw new Error('dev server has no URL');
+
+  const browser = await chromium.launch();
+  try {
+    // The block is not exactly 1200x800 device pixels, so scale it to the card size in the browser.
+    const png = await renderBlock(browser, url);
+    const resizer = await browser.newPage({ viewport: IMAGE, deviceScaleFactor: 1 });
+    await resizer.setContent(
+      `<body style="margin:0"><img style="display:block;width:${IMAGE.width}px;height:${IMAGE.height}px" src="data:image/png;base64,${png.toString('base64')}">`,
+    );
+    await resizer.locator('img').evaluate((img) => (img as HTMLImageElement).decode());
+    await resizer.screenshot({ path: OUT });
+    console.log(`-> ${OUT}`);
   } finally {
     await browser.close();
   }

@@ -27,8 +27,9 @@ const props = defineProps<{
   arms: ArmQuad;
   /** The finished tile, or null while a wall is still ghosted. */
   tile: Tile | null;
-  /** True for a fixed cell: drawn as solid metal. */
+  /** True for a fixed cell: drawn as an embossed plate. */
   given: boolean;
+  /** Only labels the cell: the board draws the frames above every cell (see CellFlagFrame). */
   flags: readonly CellFlag[];
   win?: CellWin | null;
 }>();
@@ -48,10 +49,12 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
       :style="win?.bounce ? { '--bounce-delay': `${win.bounce.delay}ms`, '--bounce-duration': `${win.bounce.duration}ms` } : undefined"
     >
       <rect width="100" height="100" class="bg" :class="{ given }" />
+      <rect v-if="given" x="1.5" y="1.5" width="97" height="97" class="bg-line given" />
+      <rect v-else x="0.5" y="0.5" width="99" height="99" class="bg-line" />
       <g v-if="given" data-bolts class="bolts">
         <circle v-for="p in BOLTS" :key="p.join()" :cx="p[0]" :cy="p[1]" r="3.4" />
       </g>
-      <TileArt v-if="tile !== null" :tile="tile" :fixed="given" />
+      <TileArt v-if="tile !== null" :tile="tile" />
       <template v-else>
         <g v-for="a in armStates" :key="a.dir" data-arm :data-dir="a.dir" :data-state="a.state" :transform="turn(a.dir)">
           <template v-if="a.state === 'ghost'">
@@ -72,11 +75,6 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
         :delay="win.delay"
         :ripple="win.ripple"
       />
-      <g v-for="f in flags" :key="f" class="flag" :class="f">
-        <rect x="5" y="5" width="90" height="90" rx="12" class="flag-fill" />
-        <rect x="5" y="5" width="90" height="90" rx="12" class="flag-line" />
-        <rect v-if="f !== 'not-allowed'" x="5" y="5" width="90" height="90" rx="12" class="flag-dash" />
-      </g>
     </g>
   </g>
 </template>
@@ -84,11 +82,17 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
 <style scoped>
 .bg {
   fill: var(--cell-bg);
-  stroke: var(--cell-line);
-  stroke-width: 2;
 }
 .bg.given {
   fill: var(--cell-given-bg);
+}
+/* Each cell keeps its grid line or border inside its own box, so it never draws across a neighbour's pipe. */
+.bg-line {
+  fill: none;
+  stroke: var(--cell-line);
+  stroke-width: 1;
+}
+.bg-line.given {
   stroke: var(--ink);
   stroke-width: 3;
 }
@@ -142,23 +146,5 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
   fill: var(--pipe-cap);
   stroke: var(--ink);
   stroke-width: 2.5;
-}
-.flag-fill {
-  fill: var(--danger);
-  fill-opacity: 0.14;
-}
-.not-allowed .flag-fill {
-  fill-opacity: 0.35;
-}
-.flag-line {
-  fill: none;
-  stroke: var(--danger);
-  stroke-width: 9;
-}
-.flag-dash {
-  fill: none;
-  stroke: #fff;
-  stroke-width: 3;
-  stroke-dasharray: 9 9;
 }
 </style>

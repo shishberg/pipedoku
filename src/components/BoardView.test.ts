@@ -104,15 +104,15 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
   });
 
-  it('shows an untouched cell as four ghost arms around a hub that turns solid with the first pipe', async () => {
+  it('shows an untouched cell as four ghost arms around a ghost hub that gives way to an open-ended pipe with the first pipe', async () => {
     const { wrapper } = setup();
     expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(4);
     expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(true);
-    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
     await hit(wrapper, 5, 1).trigger('click');
     expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
     expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(false);
-    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(true);
+    expect(cellEl(wrapper, 5).find('[data-class="draft"]').exists()).toBe(true);
+    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
     await hit(wrapper, 5, 1).trigger('click');
     expect(cellEl(wrapper, 5).find('.cap').exists()).toBe(true);
     expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
@@ -227,7 +227,28 @@ describe('BoardView', () => {
     await place(wrapper, 11, 5);
     const cell = cellEl(wrapper, 9);
     expect(cell.attributes('data-violation')?.split(' ').sort()).toEqual(['duplicate', 'not-allowed']);
-    expect(cell.findAll('.flag').map((f) => f.classes().filter((c) => c !== 'flag')[0]).sort()).toEqual(['duplicate', 'not-allowed']);
+    const frames = wrapper.findAll('[data-flags] [data-flag-cell="9"] .flag');
+    expect(frames.map((f) => f.classes().filter((c) => c !== 'flag')[0]).sort()).toEqual(['duplicate', 'not-allowed']);
+  });
+
+  it('draws the flag frames in a layer above every cell, so a neighbour never paints over one', async () => {
+    const { wrapper } = setup();
+    await place(wrapper, 4, 6);
+    await place(wrapper, 6, 6);
+    expect(wrapper.find('[data-art] .flag').exists()).toBe(false);
+    const art = wrapper.find('[data-art]').element;
+    const flags = wrapper.find('[data-flags]').element;
+    expect(art.compareDocumentPosition(flags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(wrapper.findAll('[data-flags] [data-flag-cell]').map((f) => f.attributes('data-flag-cell')).sort()).toEqual(['4', '6']);
+  });
+
+  it('shows a flagged cell on the wrap strip too, at its wrapped position', async () => {
+    const { wrapper } = setup();
+    await place(wrapper, 4, 6); // first column: also shown past the right edge
+    await place(wrapper, 6, 6);
+    const copies = wrapper.findAll('[data-wrap] [data-flag-cell]');
+    expect(copies.map((f) => f.attributes('data-flag-cell'))).toEqual(['4']);
+    expect(copies[0]!.attributes('transform')).toBe('translate(400 100)');
   });
 
   describe('keyboard', () => {

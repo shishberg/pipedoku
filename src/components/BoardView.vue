@@ -5,6 +5,7 @@ import { getModel } from '../engine/model';
 import { DIRS, opposite, type Dir, type Tile } from '../engine/tiles';
 import { cellArms, fixedWalls, wallIndex, type ArmQuad } from '../engine/board';
 import BoardFrame from './BoardFrame.vue';
+import CellFlagFrame from './CellFlagFrame.vue';
 import CellView, { type CellFlag, type CellWin } from './CellView.vue';
 import type { WinView } from '../game/water';
 import { CELL } from './placement';
@@ -149,6 +150,17 @@ const cellWins = computed<(CellWin | null)[]>(() => {
   });
 });
 const noFlags: readonly CellFlag[] = [];
+/** Cells with a violation, each with the cell's top-left corner, for the flag layer. */
+const flaggedCells = computed(() =>
+  [...flagsByCell.value].map(([cell, flags]) => ({ cell, flags, x: (cell % size.value) * CELL, y: Math.floor(cell / size.value) * CELL })),
+);
+/** The wrap strip's copies of the flagged cells, at their wrapped positions. */
+const flaggedCopies = computed(() =>
+  wrapCopies.value.flatMap((c) => {
+    const f = flaggedCells.value.find((e) => e.cell === c.i);
+    return f ? [{ key: c.key, cell: f.cell, flags: f.flags, x: f.x + c.x, y: f.y + c.y }] : [];
+  }),
+);
 
 const cellLabel = (i: number): string => {
   const where = `row ${Math.floor(i / size.value) + 1} column ${(i % size.value) + 1}`;
@@ -203,6 +215,9 @@ function tap(cell: number, dir: Dir): void {
         <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" class="strip" />
         <g data-wrap :clip-path="`url(#${clipId})`" opacity="0.4" pointer-events="none" aria-hidden="true">
           <use v-for="c in wrapCopies" :key="c.key" :href="`#${cellId(c.i)}`" :x="c.x" :y="c.y" />
+          <g v-for="c in flaggedCopies" :key="c.key" :data-flag-cell="c.cell" :transform="`translate(${c.x} ${c.y})`">
+            <CellFlagFrame v-for="f in c.flags" :key="f" :kind="f" />
+          </g>
         </g>
         <g data-art>
           <CellView
@@ -217,6 +232,11 @@ function tap(cell: number, dir: Dir): void {
             :flags="flagsByCell.get(i - 1) ?? noFlags"
             :win="cellWins[i - 1]"
           />
+        </g>
+        <g data-flags pointer-events="none">
+          <g v-for="c in flaggedCells" :key="c.cell" :data-flag-cell="c.cell" :transform="`translate(${c.x} ${c.y})`">
+            <CellFlagFrame v-for="f in c.flags" :key="f" :kind="f" />
+          </g>
         </g>
         <g v-if="wallZones" data-wall-hover :clip-path="`url(#${clipId})`" pointer-events="none">
           <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
