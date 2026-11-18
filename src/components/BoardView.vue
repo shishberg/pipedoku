@@ -9,6 +9,7 @@ import CellFlagFrame from './CellFlagFrame.vue';
 import CellView, { type CellFlag, type CellWin } from './CellView.vue';
 import type { WinView } from '../game/water';
 import { CELL } from './placement';
+import { armBand } from './tileGeometry';
 
 const props = withDefaults(
   defineProps<{
@@ -31,6 +32,8 @@ const STRIP = 34;
 const DIR_NAMES = ['north', 'east', 'south', 'west'];
 const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
 /** Triangles from the cell centre to each edge, in N, E, S, W order. */
+/** The hover band's outline is this wide, so the band shows over a pipe of its own colour. */
+const HOVER_EDGE = 3;
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete';
@@ -108,14 +111,14 @@ const dropTarget = computed(() => {
   if (props.armed === null || hoverCell.value === null) return null;
   return { cell: hoverCell.value, blocked: !props.game.canPlace(hoverCell.value, props.armed) };
 });
-/** The two triangles that make up the hovered wall: this side of the cell and the neighbour's facing side. */
+/** The two arms that make up the hovered wall: this side of the cell and the neighbour's facing side. A click on the wall changes both. */
 const wallZones = computed(() => {
   const w = hoverWall.value;
   if (w === null || props.game.locked || props.hover !== null || props.armed !== null) return null;
   const other = model.value.neighbour[w.cell * 4 + w.dir]!;
   return [
-    { cell: w.cell, points: ZONES[w.dir]! },
-    { cell: other, points: ZONES[opposite(w.dir)]! },
+    { cell: w.cell, dir: w.dir, band: armBand(w.dir), edge: armBand(w.dir, HOVER_EDGE) },
+    { cell: other, dir: opposite(w.dir), band: armBand(opposite(w.dir)), edge: armBand(opposite(w.dir), HOVER_EDGE) },
   ];
 });
 /** The wall is drawn at every wrapped offset, so the part that falls in the strip shows too. */
@@ -242,7 +245,30 @@ function tap(cell: number, dir: Dir): void {
         </g>
         <g v-if="wallZones" data-wall-hover :clip-path="`url(#${clipId})`" pointer-events="none">
           <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
-            <polygon v-for="z in wallZones" :key="z.cell" :transform="origin(z.cell)" :points="z.points" class="wall-lit" />
+            <g class="wall-edge">
+              <rect
+                v-for="z in wallZones"
+                :key="z.cell"
+                :transform="origin(z.cell)"
+                :x="z.edge.x"
+                :y="z.edge.y"
+                :width="z.edge.width"
+                :height="z.edge.height"
+              />
+            </g>
+            <g class="wall-lit">
+              <rect
+                v-for="z in wallZones"
+                :key="z.cell"
+                :data-wall-half="z.cell"
+                :data-dir="z.dir"
+                :transform="origin(z.cell)"
+                :x="z.band.x"
+                :y="z.band.y"
+                :width="z.band.width"
+                :height="z.band.height"
+              />
+            </g>
           </g>
         </g>
         <rect x="0" y="0" :width="span" :height="span" class="edge" pointer-events="none" />
@@ -388,7 +414,13 @@ function tap(cell: number, dir: Dir): void {
 .hit:not(.fixed):active {
   fill: color-mix(in srgb, var(--ink) 22%, transparent);
 }
+.wall-edge {
+  fill: var(--ink);
+  opacity: 0.45;
+}
+/* The halves overlap at the cell edge, so the translucency is applied to the group, not to each half. */
 .wall-lit {
-  fill: color-mix(in srgb, var(--accent) 55%, transparent);
+  fill: var(--accent);
+  opacity: 0.8;
 }
 </style>

@@ -96,6 +96,32 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
   });
 
+  it('draws the hovered wall as a pipe-wide band in both cells, not the triangles', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-hover] polygon').exists()).toBe(false);
+    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
+    const halves = centre.findAll('[data-wall-half]');
+    expect(halves.map((h) => h.attributes('data-wall-half'))).toEqual(['5', '6']);
+    // East arm of cell 5 runs from its centre to its edge; the facing west arm of cell 6 from its edge to its centre. Both 36 thick.
+    expect(halves[0]!.attributes('data-dir')).toBe('1');
+    expect(halves[1]!.attributes('data-dir')).toBe('3');
+    for (const h of halves) expect(h.attributes('height')).toBe('36');
+  });
+
+  it('draws both halves of a wall across the wrap, in the cells on opposite sides of the board', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 7, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    const halves = wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
+    expect(halves.map((h) => h.attributes('data-wall-half'))).toEqual(['7', '4']);
+  });
+
+  it('shows no band for a wall fixed by a given', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 1, 3).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(wrapper.find('[data-wall-half]').exists()).toBe(false);
+  });
+
   it('shows a blocked drop target differently from a normal one', async () => {
     const { wrapper } = setup();
     await wrapper.setProps({ hover: 5, blocked: false });
