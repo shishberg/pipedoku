@@ -26,6 +26,14 @@ describe('TileArt', () => {
     }
   });
 
+  it('gives stub, straight, L and T each their own colour, and empty and cross the same one', () => {
+    const colourOf = (tile: number) => mountArt(tile).find('[data-tile]').attributes('style');
+    const colours = [1, 5, 3, 7].map(colourOf);
+    expect(new Set(colours).size).toBe(4);
+    expect(colourOf(0)).toBe(colourOf(15));
+    expect(colours).not.toContain(colourOf(0));
+  });
+
   it('draws no collars, hubs, flanges or rivets on any tile, finished or draft', () => {
     for (const tile of ALL_TILES) {
       for (const draft of [false, true]) {

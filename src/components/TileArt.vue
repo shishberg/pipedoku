@@ -18,7 +18,7 @@ const COLOURS: Record<TileClass, string> = {
   empty: 'var(--pipe-violet)',
   cross: 'var(--pipe-violet)',
   stub: 'var(--pipe-coral)',
-  straight: 'var(--pipe-coral)',
+  straight: 'var(--pipe-green)',
   L: 'var(--pipe-teal)',
   T: 'var(--pipe-blue)',
 };
