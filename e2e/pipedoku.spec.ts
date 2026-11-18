@@ -132,10 +132,10 @@ test.describe('desktop', () => {
     expect(await states()).toEqual(before);
   });
 
-  test('hovering a free wall lights both triangles of it', async ({ page }) => {
+  test('hovering a free wall draws a pipe band across it, one half in each cell', async ({ page }) => {
     const wall = softWalls(await savedPuzzle(page))[0]!;
     await hit(page, wall.cell, wall.dir).hover();
-    await expect(page.locator('[data-wall-hover] > g').nth(4).locator('.wall-lit')).toHaveCount(2);
+    await expect(page.locator('[data-wall-hover] > g').nth(4).locator('[data-wall-half]')).toHaveCount(2);
     await page.mouse.move(2, 2);
     await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
   });
