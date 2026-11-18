@@ -3,13 +3,15 @@ import { computed, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
 import { getModel } from '../engine/model';
 import { DIRS, opposite, type Dir, type Tile } from '../engine/tiles';
-import { cellArms, fixedWalls, wallIndex, type ArmQuad } from '../engine/board';
+import { cellArms, fixedWalls, NEXT_WALL, wallIndex, type ArmQuad } from '../engine/board';
 import BoardFrame from './BoardFrame.vue';
 import CellFlagFrame from './CellFlagFrame.vue';
 import CellView, { type CellFlag, type CellWin } from './CellView.vue';
+import HatchPattern from './HatchPattern.vue';
 import type { WinView } from '../game/water';
-import { CELL } from './placement';
-import { armBand } from './tileGeometry';
+import { CELL, cellOrigin } from './placement';
+import { wallMark } from './sketch';
+import { turn } from './turn';
 
 const props = withDefaults(
   defineProps<{
@@ -31,8 +33,6 @@ const emit = defineEmits<{ press: [event: PointerEvent, cell: number] }>();
 const STRIP = 34;
 const DIR_NAMES = ['north', 'east', 'south', 'west'];
 const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
-/** The hover band's outline is this wide, so the band shows over a pipe of its own colour. */
-const HOVER_EDGE = 3;
 /** Triangles from the cell centre to each edge, in N, E, S, W order. */
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
@@ -42,6 +42,7 @@ const digitKeys = (n: number): string[] => Array.from({ length: Math.min(n, 10) 
 
 const uid = useId();
 const clipId = `${uid}-clip`;
+const hatchId = `${uid}-hatch`;
 const cellId = (i: number): string => `${uid}-cell${i}`;
 
 const size = computed(() => props.game.puzzle.size);
@@ -55,7 +56,10 @@ const hitBox = computed(() => {
   return { left: edge, top: edge, width: side, height: side };
 });
 const viewBox = computed(() => `${-STRIP} ${-STRIP} ${span.value + 2 * STRIP} ${span.value + 2 * STRIP}`);
-const origin = (i: number): string => `translate(${(i % size.value) * CELL} ${Math.floor(i / size.value) * CELL})`;
+const origin = (i: number): string => {
+  const o = cellOrigin(i, size.value);
+  return `translate(${o.x} ${o.y})`;
+};
 
 /** The strip is shallower than a cell, so only cells on the opposite edge show in it: each is reused at its wrapped positions. */
 const wrapCopies = computed(() => {
@@ -95,6 +99,8 @@ const flagsByCell = computed(() => {
 
 /** The wall under the mouse, as the cell and side it was entered from. */
 const hoverWall = ref<{ cell: number; dir: Dir } | null>(null);
+/** True while the mouse button is down on the hovered wall: the preview answers the press. */
+const pressed = ref(false);
 /** The cell under the mouse while a hotbar tile is armed: tapping it would place the tile. */
 const hoverCell = ref<number | null>(null);
 /** The hit zones go away when the board locks, and a reset or a new puzzle must not bring a stale hover back. */
@@ -103,6 +109,7 @@ watch(
   () => {
     hoverWall.value = null;
     hoverCell.value = null;
+    pressed.value = false;
   },
 );
 /** The cell to mark as a drop target: the one a hotbar drag is over, or the one the mouse is over while a tile is armed. */
@@ -116,10 +123,11 @@ const wallZones = computed(() => {
   const w = hoverWall.value;
   if (w === null || props.game.locked || props.hover !== null || props.armed !== null) return null;
   const other = model.value.neighbour[w.cell * 4 + w.dir]!;
+  const next = NEXT_WALL[armsByCell.value[w.cell]![w.dir]];
   return [
-    { cell: w.cell, dir: w.dir, band: armBand(w.dir), edge: armBand(w.dir, HOVER_EDGE) },
-    { cell: other, dir: opposite(w.dir), band: armBand(opposite(w.dir)), edge: armBand(opposite(w.dir), HOVER_EDGE) },
-  ];
+    { cell: w.cell, dir: w.dir },
+    { cell: other, dir: opposite(w.dir) },
+  ].map((z) => ({ ...z, next, mark: wallMark(z.dir, cellOrigin(z.cell, size.value), span.value) }));
 });
 /** The wall is drawn at every wrapped offset, so the part that falls in the strip shows too. */
 const wallOffsets = computed(() => {
@@ -132,10 +140,24 @@ function enter(e: PointerEvent, cell: number, dir: Dir): void {
   const mouse = e.pointerType === 'mouse';
   hoverWall.value = mouse && !isFixed(cell, dir) ? { cell, dir } : null;
   hoverCell.value = mouse ? cell : null;
+  pressed.value = false;
 }
 function leave(): void {
   hoverWall.value = null;
   hoverCell.value = null;
+  pressed.value = false;
+}
+function leavePress(): void {
+  pressed.value = false;
+}
+function press(e: PointerEvent, cell: number, dir: Dir): void {
+  pressed.value = e.pointerType === 'mouse' && !isFixed(cell, dir);
+  if (pressed.value) {
+    // A drag can end somewhere that never sees the zone's own pointerup.
+    window.addEventListener('pointerup', leavePress, { once: true });
+    window.addEventListener('pointercancel', leavePress, { once: true });
+  }
+  emit('press', e, cell);
 }
 const cellWins = computed<(CellWin | null)[]>(() => {
   const w = props.win;
@@ -216,6 +238,7 @@ function tap(cell: number, dir: Dir): void {
           <clipPath :id="clipId">
             <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" />
           </clipPath>
+          <HatchPattern :id="hatchId" />
         </defs>
         <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" class="strip" />
         <g data-wrap :clip-path="`url(#${clipId})`" opacity="0.4" pointer-events="none" aria-hidden="true">
@@ -231,6 +254,8 @@ function tap(cell: number, dir: Dir): void {
             :key="i"
             :transform="origin(i - 1)"
             :index="i - 1"
+            :size="size"
+            :hatch="hatchId"
             :arms="armsByCell[i - 1]!"
             :tile="game.tiles[i - 1] ?? null"
             :given="isGiven(i - 1)"
@@ -243,35 +268,26 @@ function tap(cell: number, dir: Dir): void {
             <CellFlagFrame v-for="f in c.flags" :key="f" :kind="f" />
           </g>
         </g>
-        <g v-if="wallZones" data-wall-hover :clip-path="`url(#${clipId})`" pointer-events="none">
+        <g v-if="wallZones" data-wall-hover :data-pressed="pressed || undefined" :clip-path="`url(#${clipId})`" pointer-events="none">
           <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
-            <g class="wall-edge">
-              <rect
-                v-for="z in wallZones"
-                :key="z.cell"
-                :transform="origin(z.cell)"
-                :x="z.edge.x"
-                :y="z.edge.y"
-                :width="z.edge.width"
-                :height="z.edge.height"
-              />
+            <g v-if="wallZones[0]!.next === 'pipe'" class="fills">
+              <rect v-for="z in wallZones" :key="z.cell" :transform="`${origin(z.cell)} ${turn(z.dir)}`" x="32" y="-0.8" width="36" height="50.8" />
             </g>
-            <g class="wall-lit">
-              <rect
-                v-for="z in wallZones"
-                :key="z.cell"
-                :data-wall-half="z.cell"
-                :data-dir="z.dir"
-                :transform="origin(z.cell)"
-                :x="z.band.x"
-                :y="z.band.y"
-                :width="z.band.width"
-                :height="z.band.height"
-              />
+            <g
+              v-for="z in wallZones"
+              :key="z.cell"
+              :data-wall-half="z.cell"
+              :data-dir="z.dir"
+              :data-next="z.next"
+              :transform="`${origin(z.cell)} ${z.next === 'none' ? '' : turn(z.dir)}`"
+              class="next"
+            >
+              <path v-if="z.next === 'pipe'" d="M32 -0.8V50M68 -0.8V50" class="side" />
+              <path v-else-if="z.next === 'none'" :d="z.mark" class="mark" />
+              <path v-else d="M32 0V32M68 0V32" class="dash" />
             </g>
           </g>
         </g>
-        <rect x="0" y="0" :width="span" :height="span" class="edge" pointer-events="none" />
         <rect
           v-if="dropTarget"
           data-drop-target
@@ -322,7 +338,9 @@ function tap(cell: number, dir: Dir): void {
                   aria-hidden="true"
                   class="hit"
                   :class="{ fixed: isFixed((row - 1) * size + col - 1, d) }"
-                  @pointerdown="emit('press', $event, (row - 1) * size + col - 1)"
+                  @pointerdown="press($event, (row - 1) * size + col - 1, d)"
+                  @pointerup="leavePress"
+                  @pointercancel="leavePress"
                   @pointerenter="enter($event, (row - 1) * size + col - 1, d)"
                   @pointerleave="leave"
                   @click="tap((row - 1) * size + col - 1, d)"
@@ -363,11 +381,6 @@ function tap(cell: number, dir: Dir): void {
 }
 .strip {
   fill: var(--strip-bg);
-}
-.edge {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 5;
 }
 .cell {
   outline: none;
@@ -411,16 +424,32 @@ function tap(cell: number, dir: Dir): void {
 .armed .hit.fixed {
   cursor: pointer;
 }
-.hit:not(.fixed):active {
-  fill: color-mix(in srgb, var(--ink) 22%, transparent);
-}
-.wall-edge {
-  fill: var(--ink);
-  opacity: 0.45;
-}
-/* The halves overlap at the cell edge, so the translucency is applied to the group, not to each half. */
-.wall-lit {
-  fill: var(--accent);
+/* A ghosted preview of what a click draws next. */
+.next {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linecap: round;
   opacity: 0.8;
+}
+/* The halves overlap at the cell edge, so the translucency is on the group of both, not on each. */
+.fills {
+  fill: var(--accent);
+  opacity: 0.35;
+}
+.next .side {
+  stroke-width: 3.5;
+}
+.next .dash {
+  stroke-width: 3;
+  stroke-dasharray: 6 6;
+}
+.next .mark {
+  stroke-width: 4.5;
+}
+[data-pressed] .next {
+  opacity: 1;
+}
+[data-pressed] .fills {
+  opacity: 0.55;
 }
 </style>

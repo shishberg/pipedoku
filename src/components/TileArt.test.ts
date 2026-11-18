@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import TileArt from './TileArt.vue';
 import { OVERRUN } from './tileGeometry';
 
-const mountArt = (tile: number, draft = false) =>
-  mount({ components: { TileArt }, template: '<svg><TileArt :tile="tile" :draft="draft" /></svg>', data: () => ({ tile, draft }) });
+const mountArt = (tile: number) =>
+  mount({ components: { TileArt }, template: '<svg><TileArt :tile="tile" /></svg>', data: () => ({ tile }) });
 
 const ALL_TILES = [0, 1, 2, 4, 8, 3, 6, 12, 9, 5, 10, 7, 11, 13, 14, 15];
 
@@ -34,13 +34,11 @@ describe('TileArt', () => {
     expect(colours).not.toContain(colourOf(0));
   });
 
-  it('draws no collars, hubs, flanges or rivets on any tile, finished or draft', () => {
+  it('draws no collars, hubs, flanges or rivets on any tile', () => {
     for (const tile of ALL_TILES) {
-      for (const draft of [false, true]) {
-        const w = mountArt(tile, draft);
-        for (const sel of ['[data-collar]', '[data-hub]', '[data-centre-collar]', '[data-rivets]', '.collar', '.hub']) {
-          expect(w.find(sel).exists(), `${sel} on tile ${tile} draft ${draft}`).toBe(false);
-        }
+      const w = mountArt(tile);
+      for (const sel of ['[data-collar]', '[data-hub]', '[data-centre-collar]', '[data-rivets]', '.collar', '.hub']) {
+        expect(w.find(sel).exists(), `${sel} on tile ${tile}`).toBe(false);
       }
     }
   });
@@ -54,7 +52,6 @@ describe('TileArt', () => {
       expect(g.find('circle').exists()).toBe(false);
     }
     for (const tile of [0, 3, 5, 7, 15]) expect(mountArt(tile).find('[data-cap]').exists()).toBe(false);
-    expect(mountArt(1, true).find('[data-cap]').exists()).toBe(false);
   });
 
   it('puts the cap highlight on the top edge of a north or south cap and the left edge of an east or west cap', () => {
@@ -66,24 +63,6 @@ describe('TileArt', () => {
     expect(line(4)).toEqual([28, 43.5, 72, 43.5]);
     expect(line(2)).toEqual([43.5, 28, 43.5, 72]);
     expect(line(8)).toEqual([40.5, 28, 40.5, 72]);
-  });
-
-  it('a lone draft arm stops flat at the cell centre and has no middle shape', () => {
-    const g = mountArt(1, true).find('[data-tile]');
-    expect(g.attributes('data-class')).toBe('draft');
-    expect(g.find('[data-draft-middle]').exists()).toBe(false);
-    expect(g.find('circle').exists()).toBe(false);
-    expect(g.find('line.pipe-body').attributes('y1')).toBe('50');
-  });
-
-  it('two or more draft arms join in a square middle, with no circle', () => {
-    for (const tile of [3, 5, 7, 15]) {
-      const g = mountArt(tile, true).find('[data-tile]');
-      const middles = g.findAll('[data-draft-middle]');
-      expect(middles.length).toBeGreaterThan(0);
-      for (const m of middles) expect(m.element.tagName).toBe('rect');
-      expect(g.find('circle').exists()).toBe(false);
-    }
   });
 
   it('lets opposite arms of a finished tile overlap past the centre so no seam shows', () => {
@@ -117,11 +96,9 @@ describe('TileArt', () => {
 
   it('never rotates a highlight, so light stays top-left', () => {
     for (const tile of ALL_TILES) {
-      for (const draft of [false, true]) {
-        for (const s of mountArt(tile, draft).findAll('.shine')) {
-          expect(s.attributes('transform')).toBeUndefined();
-          expect(s.element.closest('[transform]')).toBeNull();
-        }
+      for (const s of mountArt(tile).findAll('.shine')) {
+        expect(s.attributes('transform')).toBeUndefined();
+        expect(s.element.closest('[transform]')).toBeNull();
       }
     }
   });

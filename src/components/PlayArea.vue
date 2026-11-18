@@ -1,14 +1,17 @@
 <script setup lang="ts">
 /** One game's board and hotbar, plus the tile that follows the pointer while dragging. */
 import { Confetti, Hotbar } from '@shishberg/ui';
-import { onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted, useId } from 'vue';
 import type { Game } from '../game/game';
 import BoardView from './BoardView.vue';
+import DraftArt from './DraftArt.vue';
+import HatchPattern from './HatchPattern.vue';
 import Stage from './Stage.vue';
 import TileArt from './TileArt.vue';
-import { usePlacement } from './placement';
+import { CELL, cellOrigin, usePlacement } from './placement';
 import { useWin } from './useWin';
 
+const hatchId = `${useId()}-hatch`;
 const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
 const { tiles, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game);
@@ -43,7 +46,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
     data-drag-preview
     :style="{ left: `${preview.px}px`, top: `${preview.py}px`, width: `${preview.size}px`, height: `${preview.size}px` }"
   >
-    <svg viewBox="0 0 100 100" aria-hidden="true"><TileArt :tile="preview.tile" :draft="preview.draft" /></svg>
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <template v-if="preview.draftFrom !== null">
+        <defs><HatchPattern :id="hatchId" /></defs>
+        <rect width="100" height="100" rx="10" class="draft-bg" />
+        <DraftArt :mask="preview.tile" :origin="cellOrigin(preview.draftFrom, game.puzzle.size)" :span="game.puzzle.size * CELL" :hatch="hatchId" />
+      </template>
+      <TileArt v-else :tile="preview.tile" />
+    </svg>
   </div>
 </template>
 
@@ -59,6 +69,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
   transform: translate(-50%, -50%) scale(1.15);
   pointer-events: none;
   filter: drop-shadow(0 4px 0 var(--ink));
+}
+.draft-bg {
+  fill: var(--cell-bg);
 }
 .preview svg {
   display: block;

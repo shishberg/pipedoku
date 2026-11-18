@@ -3,8 +3,11 @@
 import { computed } from 'vue';
 import { DIRS, type Dir, type Tile } from '../engine/tiles';
 import type { ArmQuad, Wall } from '../engine/board';
+import DraftArt from './DraftArt.vue';
+import { wallMark } from './sketch';
 import TileArt from './TileArt.vue';
 import WaterArt from './WaterArt.vue';
+import { CELL, cellOrigin } from './placement';
 import { turn } from './turn';
 
 export type CellFlag = 'duplicate' | 'not-allowed';
@@ -23,6 +26,10 @@ export interface CellWin {
 
 const props = defineProps<{
   index: number;
+  /** The board's width in cells, which with the index gives the cell's place on the board, where its pencil wobble comes from. */
+  size: number;
+  /** The id of the board's hatch pattern. */
+  hatch: string;
   /** The cell's four walls. */
   arms: ArmQuad;
   /** The finished tile, or null while a wall is still ghosted. */
@@ -38,6 +45,7 @@ const BOLTS = [[8, 8], [92, 8], [8, 92], [92, 92]] as const;
 
 const view = computed(() => (props.given ? 'given' : props.tile === null ? 'arms' : 'tile'));
 const armStates = computed<{ dir: Dir; state: Wall }[]>(() => DIRS.map((dir) => ({ dir, state: props.arms[dir] })));
+const origin = computed(() => cellOrigin(props.index, props.size));
 const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'pipe' ? m | (1 << a.dir) : m), 0));
 </script>
 
@@ -48,23 +56,20 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
       :class="{ bounce: win?.bounce }"
       :style="win?.bounce ? { '--bounce-delay': `${win.bounce.delay}ms`, '--bounce-duration': `${win.bounce.duration}ms` } : undefined"
     >
-      <rect width="100" height="100" class="bg" :class="{ given }" />
-      <rect v-if="given" x="1.5" y="1.5" width="97" height="97" class="bg-line given" />
-      <rect v-else x="0.5" y="0.5" width="99" height="99" class="bg-line" />
+      <rect width="100" height="100" class="bg" :class="{ given, done: tile !== null && !given }" />
+      <rect v-if="given" x="1.5" y="1.5" width="97" height="97" class="given-line" />
+      <rect v-else-if="tile !== null" x="0.75" y="0.75" width="98.5" height="98.5" class="grid done" />
       <g v-if="given" data-bolts class="bolts">
         <circle v-for="p in BOLTS" :key="p.join()" :cx="p[0]" :cy="p[1]" r="3.4" />
       </g>
       <TileArt v-if="tile !== null" :tile="tile" />
       <template v-else>
-        <g v-for="a in armStates" :key="a.dir" data-arm :data-dir="a.dir" :data-state="a.state" :transform="turn(a.dir)">
-          <template v-if="a.state === 'ghost'">
-            <rect x="32" y="0" width="36" height="50" class="ghost-fill" />
-            <path d="M32 0V32M68 0V32" class="ghost-edge" />
-          </template>
-          <rect v-else-if="a.state === 'none'" x="28" y="3" width="44" height="8" rx="4" class="cap" />
+        <g v-for="a in armStates" :key="a.dir" data-arm :data-dir="a.dir" :data-state="a.state" :transform="a.state === 'ghost' ? turn(a.dir) : undefined">
+          <path v-if="a.state === 'ghost'" d="M32 0V32M68 0V32" class="ghost-edge" />
+          <path v-else-if="a.state === 'none'" :d="wallMark(a.dir, origin, size * CELL)" class="wall" />
         </g>
-        <circle v-if="pipeMask === 0" data-ghost-hub cx="50" cy="50" r="14" class="ghost-hub" />
-        <TileArt :tile="pipeMask" draft />
+        <rect x="0.75" y="0.75" width="98.5" height="98.5" class="grid" />
+        <DraftArt v-if="pipeMask !== 0" :mask="pipeMask" :origin="origin" :span="size * CELL" :hatch="hatch" />
       </template>
       <WaterArt
         v-if="win && tile !== null"
@@ -86,13 +91,20 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
 .bg.given {
   fill: var(--cell-given-bg);
 }
-/* Each cell keeps its grid line or border inside its own box, so it never draws across a neighbour's pipe. */
-.bg-line {
+.bg.done {
+  fill: var(--cell-done-bg);
+}
+/* Each cell keeps its grid line inside its own box, so a neighbour's line never crosses a pipe. */
+.grid {
   fill: none;
-  stroke: var(--cell-line);
+  stroke: var(--cell-grid);
   stroke-width: 1;
 }
-.bg-line.given {
+.grid.done {
+  stroke: var(--cell-line);
+}
+.given-line {
+  fill: none;
   stroke: var(--ink);
   stroke-width: 3;
 }
@@ -101,21 +113,13 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
   stroke: var(--ink);
   stroke-width: 1.8;
 }
-.ghost-fill {
-  fill: var(--ghost-fill);
-}
 .ghost-edge {
   fill: none;
   stroke: var(--pipe-ghost);
-  stroke-width: 3;
-  stroke-dasharray: 6 6;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 7;
   stroke-linecap: round;
-}
-.ghost-hub {
-  fill: var(--cell-bg);
-  stroke: var(--pipe-ghost);
-  stroke-width: 3;
-  stroke-dasharray: 5 5;
+  opacity: 0.5;
 }
 .body {
   transform-origin: 50px 50px;
@@ -142,9 +146,10 @@ const pipeMask = computed(() => armStates.value.reduce((m, a) => (a.state === 'p
     animation: none;
   }
 }
-.cap {
-  fill: var(--pipe-cap);
-  stroke: var(--ink);
-  stroke-width: 2.5;
+.wall {
+  fill: none;
+  stroke: var(--pencil);
+  stroke-width: 4.5;
+  stroke-linecap: round;
 }
 </style>

@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { armBand, armShine, armStart, CAP, capShine, ELBOW_HALVES, elbowPath, elbowShinePath, OVERRUN, PIPE_WIDTH, STUB_WATER_END } from './tileGeometry';
+import { armShine, armStart, CAP, capShine, ELBOW_HALVES, elbowPath, elbowShinePath, OVERRUN, PIPE_WIDTH, STUB_WATER_END } from './tileGeometry';
 
 describe('armStart', () => {
-  it('stops stubs short of the centre, draft arms at it and every other arm just past it', () => {
+  it('stops stubs short of the centre and every other arm just past it', () => {
     expect(armStart('stub')).toBe(CAP.y + CAP.height / 2);
-    expect(armStart('draft')).toBe(50);
     expect(armStart('T')).toBe(50.6);
   });
 });
@@ -84,15 +83,5 @@ describe('OVERRUN', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(new Set(order).size).toBe(order.length);
     expect(OVERRUN.outline).toBeGreaterThan(0);
-  });
-});
-
-describe('armBand', () => {
-  it('runs from the centre to just past the edge, a pipe body wide', () => {
-    expect(PIPE_WIDTH).toBe(36);
-    expect(armBand(0)).toEqual({ x: 32, y: -0.8, width: 36, height: 50.8 });
-    expect(armBand(2)).toEqual({ x: 32, y: 50, width: 36, height: 50.8 });
-    expect(armBand(1)).toEqual({ x: 50, y: 32, width: 50.8, height: 36 });
-    expect(armBand(3)).toEqual({ x: -0.8, y: 32, width: 50.8, height: 36 });
   });
 });

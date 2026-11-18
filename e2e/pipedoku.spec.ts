@@ -132,12 +132,27 @@ test.describe('desktop', () => {
     expect(await states()).toEqual(before);
   });
 
-  test('hovering a free wall draws a pipe band across it, one half in each cell', async ({ page }) => {
+  test('hovering a free wall previews what a click draws next, one half in each cell', async ({ page }) => {
     const wall = softWalls(await savedPuzzle(page))[0]!;
     await hit(page, wall.cell, wall.dir).hover();
     await expect(page.locator('[data-wall-hover] > g').nth(4).locator('[data-wall-half]')).toHaveCount(2);
     await page.mouse.move(2, 2);
     await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
+  });
+
+  test('pressing the mouse on a wall strengthens the preview and draws no triangle, and releasing clears it', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    const zone = hit(page, wall.cell, wall.dir);
+    await zone.hover();
+    await page.mouse.down();
+    await expect(page.locator('[data-wall-hover][data-pressed]')).toHaveCount(1);
+    expect(await zone.evaluate((el) => getComputedStyle(el).fill)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    await page.mouse.move(2, 2);
+    await page.mouse.up();
+    await expect(page.locator('[data-wall-hover]')).toHaveCount(0);
+    await zone.hover();
+    await expect(page.locator('[data-wall-hover]')).toHaveCount(1);
+    await expect(page.locator('[data-wall-hover][data-pressed]')).toHaveCount(0);
   });
 
   test('dragging a placed cell off the board clears it; dragging within the board changes nothing', async ({ page }) => {

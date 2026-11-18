@@ -23,32 +23,12 @@ export const STUB_WATER_END = CAP.y - CAP_WATER_GAP;
 
 /**
  * Where an arm's body starts, measured from the top edge of the 100x100 box. A stub runs to the middle of its sleeve cap,
- * which hides the end. A draft arm stops at the centre. Any other arm starts just past the centre, to overlap its opposite.
+ * which hides the end. Any other arm starts just past the centre, to overlap its opposite.
  */
-export const armStart = (cls: TileClass | 'draft'): number =>
-  cls === 'stub' ? CAP.y + CAP.height / 2 : cls === 'draft' ? 50 : 50 + OVERLAP;
+export const armStart = (cls: TileClass): number => (cls === 'stub' ? CAP.y + CAP.height / 2 : 50 + OVERLAP);
 
 /** A pipe body's thickness: the stroke width of `.body` in TileArt. */
 export const PIPE_WIDTH = 36;
-
-export interface Rect { x: number; y: number; width: number; height: number }
-
-/**
- * The body of a draft arm in the 100x100 box: from the cell centre to just past the edge, a pipe body wide, with a flat end at
- * the centre. It is a rectangle, so a hover hint can fill it as one shape. `grow` widens it on both sides and at the centre end
- * (not at the cell edge, where the next cell's half continues it), for an outline.
- */
-export function armBand(d: Dir, grow = 0): Rect {
-  const lo = 50 - PIPE_WIDTH / 2 - grow;
-  const thick = PIPE_WIDTH + 2 * grow;
-  const reach = 50 + OVERRUN.outline + grow;
-  switch (d) {
-    case 0: return { x: lo, y: -OVERRUN.outline, width: thick, height: reach };
-    case 2: return { x: lo, y: 50 - grow, width: thick, height: reach };
-    case 1: return { x: 50 - grow, y: lo, width: reach, height: thick };
-    default: return { x: -OVERRUN.outline, y: lo, width: reach, height: thick };
-  }
-}
 
 /** Quarter turns that take the canonical north+east elbow to this tile. */
 export const elbowTurns = (tile: Tile): number => [0, 1, 2, 3].find((r) => rotate(3, r) === tile) ?? 0;

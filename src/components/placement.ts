@@ -11,6 +11,12 @@ export const TOUCH_LIFT = 56;
 /** Edge length of a board cell in the board's SVG units. */
 export const CELL = 100;
 
+/** The top-left corner of a cell on a board `size` cells wide, in board units. */
+export const cellOrigin = (cell: number, size: number): { x: number; y: number } => ({
+  x: (cell % size) * CELL,
+  y: Math.floor(cell / size) * CELL,
+});
+
 const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
 
 /** The hotbar's tiles: grouped by class, rotations together. Keys 1 to 9 and 0 pick from this order. */
@@ -20,8 +26,8 @@ export function hotbarTiles(puzzle: Puzzle): Tile[] {
 
 export interface DragPreview {
   tile: Tile;
-  /** A half-built cell: drawn as plain arms. */
-  draft: boolean;
+  /** A half-built cell is drawn as its pencil sketch; this is the cell it was picked up from, which the sketch's wobble depends on. */
+  draftFrom: number | null;
   /** Pointer position in viewport pixels. */
   x: number;
   y: number;
@@ -61,14 +67,14 @@ export function usePlacement(game: Game) {
   }
 
   /** `lifted` aims a touch from above the finger, so the finger does not hide the tile it is placing. */
-  function track(e: PointerEvent, tile: Tile, draft: boolean, lifted: boolean, highlight: boolean, drop: (cell: number | null, onBoard: boolean) => void): void {
+  function track(e: PointerEvent, tile: Tile, draftFrom: number | null, lifted: boolean, highlight: boolean, drop: (cell: number | null, onBoard: boolean) => void): void {
     const lift = lifted && e.pointerType !== 'mouse' ? TOUCH_LIFT : 0;
     let size = 48;
     const point = (x: number, y: number) => boardAt(x, y - lift);
     trackGesture(e, {
       onStart: () => (size = cellSize()),
       onMove: (x, y) => {
-        preview.value = { tile, draft, x, y, px: x, py: y - lift, size };
+        preview.value = { tile, draftFrom, x, y, px: x, py: y - lift, size };
         const { cell } = point(x, y);
         hover.value = highlight ? cell : null;
         blocked.value = highlight && cell !== null && !game.canPlace(cell, tile);
@@ -102,7 +108,7 @@ export function usePlacement(game: Game) {
     pressSlot(e: PointerEvent, i: number): void {
       const tile = tiles[i];
       if (tile === undefined || game.locked) return;
-      track(e, tile, false, true, true, (cell) => {
+      track(e, tile, null, true, true, (cell) => {
         if (cell !== null) game.placeTile(cell, tile);
       });
     },
@@ -115,7 +121,7 @@ export function usePlacement(game: Game) {
       const fixed = fixedWalls(game.puzzle);
       const m = modelOf(game.puzzle);
       if (tile === null && DIRS.every((d) => fixed[wallIndex(m, cell, d)] !== null || arms[d] === 'ghost')) return;
-      track(e, tile ?? mask, tile === null, false, false, (_, onBoard) => {
+      track(e, tile ?? mask, tile === null ? cell : null, false, false, (_, onBoard) => {
         if (!onBoard) game.clearCell(cell);
       });
     },

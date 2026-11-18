@@ -96,17 +96,80 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
   });
 
-  it('draws the hovered wall as a pipe-wide band in both cells, not the triangles', async () => {
+  it('previews what a click will draw next in both cells, not the triangles', async () => {
     const { wrapper } = setup();
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-wall-hover] polygon').exists()).toBe(false);
     const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
     const halves = centre.findAll('[data-wall-half]');
     expect(halves.map((h) => h.attributes('data-wall-half'))).toEqual(['5', '6']);
-    // East arm of cell 5 runs from its centre to its edge; the facing west arm of cell 6 from its edge to its centre. Both 36 thick.
     expect(halves[0]!.attributes('data-dir')).toBe('1');
     expect(halves[1]!.attributes('data-dir')).toBe('3');
-    for (const h of halves) expect(h.attributes('height')).toBe('36');
+    for (const h of halves) {
+      expect(h.attributes('data-next')).toBe('pipe');
+      expect(h.findAll('path')).toHaveLength(1);
+    }
+    const fills = centre.findAll('.fills rect');
+    expect(fills).toHaveLength(2);
+    for (const f of fills) expect(f.attributes('width')).toBe('36');
+  });
+
+  it('previews the state after the current one: pipe, then a wall, then the dashed undecided arm', async () => {
+    const { wrapper } = setup();
+    const preview = () => wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['pipe', 'pipe']);
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['none', 'none']);
+    expect(wrapper.find('.fills').exists()).toBe(false);
+    expect(preview()[0]!.find('.mark').exists()).toBe(true);
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['ghost', 'ghost']);
+    expect(preview()[0]!.find('.dash').exists()).toBe(true);
+    expect(wrapper.find('.fills').exists()).toBe(false);
+  });
+
+  it('shows the hover preview pressed while the mouse is down on the wall, and clears it on release, cancel and leave', async () => {
+    const { wrapper } = setup();
+    const pressed = () => wrapper.find('[data-wall-hover]').attributes('data-pressed');
+    const mouse = { pointerType: 'mouse' };
+    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+    expect(pressed()).toBeUndefined();
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave']) {
+      await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+      await hit(wrapper, 5, 1).trigger('pointerdown', mouse);
+      expect(pressed(), end).toBe('true');
+      await hit(wrapper, 5, 1).trigger(end, mouse);
+      expect(wrapper.find('[data-wall-hover][data-pressed]').exists(), end).toBe(false);
+    }
+  });
+
+  it('clears the pressed preview when the button is released anywhere, not only over the wall', async () => {
+    const { wrapper } = setup();
+    const mouse = { pointerType: 'mouse' };
+    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+    await hit(wrapper, 5, 1).trigger('pointerdown', mouse);
+    expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(true);
+    window.dispatchEvent(new Event('pointerup'));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+    expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(false);
+  });
+
+  it('never shows a pressed preview for touch', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('pointerdown', { pointerType: 'touch' });
+    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
+  });
+
+  it('draws the pressed preview again from scratch after a press that ended outside the board', async () => {
+    const { wrapper } = setup();
+    const mouse = { pointerType: 'mouse' };
+    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+    await hit(wrapper, 5, 1).trigger('pointerdown', mouse);
+    await hit(wrapper, 5, 1).trigger('pointerleave', mouse);
+    await hit(wrapper, 5, 2).trigger('pointerenter', mouse);
+    expect(wrapper.find('[data-wall-hover]').attributes('data-pressed')).toBeUndefined();
   });
 
   it('draws both halves of a wall across the wrap, in the cells on opposite sides of the board', async () => {
@@ -130,18 +193,76 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
   });
 
-  it('shows an untouched cell as four ghost arms around a ghost hub that gives way to an open-ended pipe with the first pipe', async () => {
+  it('shows an untouched cell as four faint dashed ghost arms, and a pencil sketch once a pipe is drawn', async () => {
     const { wrapper } = setup();
-    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(4);
-    expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(true);
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(4);
+    expect(cellEl(wrapper, 5).findAll('[data-arm] rect')).toHaveLength(0);
     expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(false);
-    expect(cellEl(wrapper, 5).find('[data-class="draft"]').exists()).toBe(true);
-    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
+    expect(cellEl(wrapper, 5).find('[data-class="draft"]').exists()).toBe(false);
     await hit(wrapper, 5, 1).trigger('click');
-    expect(cellEl(wrapper, 5).find('.cap').exists()).toBe(true);
-    expect(cellEl(wrapper, 5).findAll('.ghost-fill')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).find('[data-class="draft"]').attributes('data-mask')).toBe('2');
+    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
+  });
+
+  it('draws a pencil line across an arm set to no pipe, in place of its ghost arm', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('click');
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('none');
+    expect(arm(wrapper, 5, 1).findAll('.wall')).toHaveLength(1);
+    expect(arm(wrapper, 5, 1).find('.ghost-edge').exists()).toBe(false);
+    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).find('.cap').exists()).toBe(false);
+  });
+
+  it('draws each cell grid line above its ghost arms, and no under-pipe line on an unfinished cell', () => {
+    const { wrapper } = setup();
+    const kids = [...cellEl(wrapper, 5).element.querySelectorAll('.body > *')];
+    const grid = kids.findIndex((e) => e.classList.contains('grid'));
+    const lastGhost = kids.map((e, i) => (e.querySelector('.ghost-edge') ? i : -1)).reduce((m, i) => Math.max(m, i), -1);
+    expect(grid).toBeGreaterThan(lastGhost);
+    expect(kids.filter((e) => e.classList.contains('grid'))).toHaveLength(1);
+  });
+
+  it('gives a finished, non-given cell a paper background and an unfinished one the board colour', async () => {
+    const { wrapper } = setup();
+    expect(cellEl(wrapper, 5).find('.bg').classes()).not.toContain('done');
+    await place(wrapper, 5, 6);
+    expect(cellEl(wrapper, 5).find('.bg').classes()).toContain('done');
+    expect(cellEl(wrapper, 0).find('.bg').classes()).not.toContain('done');
+  });
+
+  it('defines one hatch pattern for the board, unrotated and a tile that divides a cell, and fills every draft body with it', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('click');
+    const patterns = wrapper.findAll('pattern');
+    expect(patterns).toHaveLength(1);
+    const p = patterns[0]!;
+    expect(p.attributes('patternUnits')).toBe('userSpaceOnUse');
+    expect(p.attributes('patternTransform')).toBeUndefined();
+    expect(100 % Number(p.attributes('width'))).toBe(0);
+    expect(100 % Number(p.attributes('height'))).toBe(0);
+    const bodies = wrapper.findAll('[data-art] [data-class="draft"] .draft-body');
+    // The given's pipes already put an unfinished pipe in the cells beside it (1 and 12).
+    expect(bodies).toHaveLength(4);
+    for (const b of bodies) {
+      expect(b.attributes('fill')).toBe(`url(#${p.attributes('id')})`);
+      for (let el: Element | null = b.element; el && el.tagName !== 'svg'; el = el.parentElement) {
+        expect(el.getAttribute('transform') ?? '').not.toMatch(/rotate|skew|scale/);
+      }
+    }
+  });
+
+  it('sketches two cells with the same arms differently, and the same cell the same way every time', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('click');
+    await hit(wrapper, 9, 1).trigger('click');
+    const outline = (i: number) => cellEl(wrapper, i).find('.draft-outline').attributes('d');
+    expect(outline(5)).not.toBe(outline(9));
+    const before = outline(5);
+    await hit(wrapper, 6, 0).trigger('click');
+    expect(outline(5)).toBe(before);
   });
 
   it('renders a finished tile once all four arms are set', async () => {

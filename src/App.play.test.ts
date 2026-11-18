@@ -245,6 +245,22 @@ describe('pointer drags', () => {
     expect(wrapper.find(`[data-art] [data-cell="${cell}"]`).attributes('data-view')).toBe('tile');
   };
 
+  // A drag leaves a listener that swallows the next click, so this test comes first and clicks before any drag.
+  it('shows the pencil sketch of an unfinished cell while it is dragged off the board', async () => {
+    const { wrapper } = await start();
+    await hit(wrapper, frees[0]!, 1).trigger('click');
+    stubElementFromPoint(wrapper, frees[0]!);
+    hit(wrapper, frees[0]!, 1).element.dispatchEvent(pointer('pointerdown', 100, 400, 'mouse'));
+    window.dispatchEvent(pointer('pointermove', 100, 300, 'mouse'));
+    await flushPromises();
+    const preview = wrapper.find('[data-drag-preview]');
+    expect(preview.find('[data-class="draft"]').attributes('data-mask')).toBe('2');
+    const fill = preview.find('.draft-body').attributes('fill')!;
+    expect(preview.find(fill.slice(4, -1)).exists()).toBe(true);
+    const onBoard = wrapper.find(`[data-art] [data-cell="${frees[0]}"] .draft-outline`).attributes('d');
+    expect(preview.find('.draft-outline').attributes('d')).toBe(onBoard);
+  });
+
   it('releasing a touch drag of a placed cell over the board, near the top edge, keeps the tile', async () => {
     const { wrapper } = await start();
     await place(wrapper, frees[0]!);
