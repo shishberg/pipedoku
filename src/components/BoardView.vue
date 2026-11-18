@@ -31,9 +31,9 @@ const emit = defineEmits<{ press: [event: PointerEvent, cell: number] }>();
 const STRIP = 34;
 const DIR_NAMES = ['north', 'east', 'south', 'west'];
 const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
-/** Triangles from the cell centre to each edge, in N, E, S, W order. */
 /** The hover band's outline is this wide, so the band shows over a pipe of its own colour. */
 const HOVER_EDGE = 3;
+/** Triangles from the cell centre to each edge, in N, E, S, W order. */
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
 const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete';
