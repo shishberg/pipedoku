@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
-import { cellArms, initialBoard, modelOf } from '../engine/board';
+import { cellArms, fixedWalls, initialBoard, modelOf, wallIndex } from '../engine/board';
 import { createGame } from './game';
 import { smallPuzzle, solve } from './testing';
 
 const arms = (g: ReturnType<typeof createGame>, cell: number) => [...cellArms(modelOf(g.puzzle), g.board, cell)];
 const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
+/** An open cell and a direction whose wall no given fixes, so cycling it changes the board. */
+const freeWall = (p: Parameters<typeof fixedWalls>[0]): [number, 0 | 1 | 2 | 3] => {
+  const fixed = fixedWalls(p);
+  const m = modelOf(p);
+  for (let cell = 0; cell < p.givens.length; cell++) {
+    if (p.givens[cell] !== null) continue;
+    for (const dir of [0, 1, 2, 3] as const) if (fixed[wallIndex(m, cell, dir)] === null) return [cell, dir];
+  }
+  throw new Error('no free wall');
+};
 
 describe('createGame', () => {
   it('starts with the givens set and every other wall ghosted', () => {
@@ -149,14 +159,14 @@ describe('createGame', () => {
       g.reset();
       expect(g.locked).toBe(false);
       expect(g.solved).toBe(true);
-      g.cycleWall(puzzle.givens.findIndex((x) => x === null), 0);
+      g.cycleWall(...freeWall(puzzle));
       expect(g.board).not.toEqual(initialBoard(puzzle));
     });
 
     it('reports every change to the saver, including reset', () => {
       const states: boolean[] = [];
       const g = createGame(puzzle, { onChange: (s) => states.push(s.solved) });
-      g.cycleWall(puzzle.givens.findIndex((x) => x === null), 0);
+      g.cycleWall(...freeWall(puzzle));
       g.reset();
       expect(states).toEqual([false, false]);
     });

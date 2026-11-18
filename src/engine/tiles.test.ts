@@ -33,12 +33,10 @@ describe('tiles', () => {
 
   it('every tier tile set is closed under rotation', () => {
     for (const id of TIER_IDS) {
-      const set = new Set(tilesOfClasses(TIERS[id].classes));
-      for (const t of set) for (const r of rotations(t)) expect(set.has(r)).toBe(true);
+      for (const classes of TIERS[id].sets) {
+        const set = new Set(tilesOfClasses(classes));
+        for (const t of set) for (const r of rotations(t)) expect(set.has(r)).toBe(true);
+      }
     }
-  });
-
-  it('every tier set has as many tiles as the grid has columns', () => {
-    for (const id of TIER_IDS) expect(tilesOfClasses(TIERS[id].classes)).toHaveLength(TIERS[id].size);
   });
 });

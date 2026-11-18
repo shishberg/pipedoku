@@ -13,7 +13,7 @@ import { CELL } from './placement';
 const props = withDefaults(
   defineProps<{
     game: Game;
-    /** The hotbar's tile order: key 1 places the first. */
+    /** The hotbar's tile order: key 1 places the first, key 0 the tenth. */
     tiles: readonly Tile[];
     armed?: Tile | null;
     hover?: number | null;
@@ -33,7 +33,9 @@ const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
 /** Triangles from the cell centre to each edge, in N, E, S, W order. */
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
 const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
-const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete 1 2 3 4 5 6 7 8 9';
+const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete';
+/** The digit keys that place a tile: 1 to 9, then 0 for the tenth. */
+const digitKeys = (n: number): string[] => Array.from({ length: Math.min(n, 10) }, (_, i) => String((i + 1) % 10));
 
 const uid = useId();
 const clipId = `${uid}-clip`;
@@ -188,8 +190,8 @@ function onKeydown(e: KeyboardEvent, i: number): void {
   } else if (e.key === 'Backspace' || e.key === 'Delete') {
     e.preventDefault();
     props.game.clearCell(i);
-  } else if (/^[1-9]$/.test(e.key)) {
-    const tile = props.tiles[Number(e.key) - 1];
+  } else if (/^[0-9]$/.test(e.key)) {
+    const tile = props.tiles[(Number(e.key) + 9) % 10];
     if (tile !== undefined) {
       e.preventDefault();
       props.game.placeTile(i, tile);
@@ -267,7 +269,7 @@ function tap(cell: number, dir: Dir): void {
         :style="hitBox"
         role="grid"
         aria-label="Pipedoku board"
-        :aria-keyshortcuts="SHORTCUTS"
+        :aria-keyshortcuts="[SHORTCUTS, ...digitKeys(tiles.length)].join(' ')"
       >
         <g class="hits" role="presentation">
           <g v-for="row in size" :key="row" role="row">

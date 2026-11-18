@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { countSolutions, randomSolution } from './solver';
 import { tilesOfClasses } from './tiles';
 import { createRng } from './rng';
-import { TIERS, TIER_IDS } from './tiers';
+import { TIERS, TIER_IDS, tierTileSets } from './tiers';
 
 const none = (n: number) => new Array<number | null>(n * n).fill(null);
 
@@ -31,12 +31,14 @@ describe('solver', () => {
 
   it('randomSolution is deterministic per seed and counts as exactly one solution when fully given', () => {
     for (const id of TIER_IDS) {
-      const spec = { size: TIERS[id].size, tiles: tilesOfClasses(TIERS[id].classes) };
-      const a = randomSolution(spec, createRng('s1'));
-      const b = randomSolution(spec, createRng('s1'));
-      expect(a).toEqual(b);
-      expect(a).not.toBeNull();
-      expect(countSolutions(spec, a!, 2)).toBe(1);
+      for (const tiles of tierTileSets(id)) {
+        const spec = { size: TIERS[id].size, tiles };
+        const a = randomSolution(spec, createRng('s1'));
+        const b = randomSolution(spec, createRng('s1'));
+        expect(a).toEqual(b);
+        expect(a).not.toBeNull();
+        expect(countSolutions(spec, a!, 2)).toBe(1);
+      }
     }
   });
 

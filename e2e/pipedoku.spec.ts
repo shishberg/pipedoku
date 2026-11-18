@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { TOUCH_LIFT } from '../src/components/placement';
+import { TIERS } from '../src/engine/tiers';
 import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, hotbarOrder, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, touchDrag } from './helpers';
 
 test.describe('desktop', () => {
@@ -155,11 +156,22 @@ test.describe('desktop', () => {
     await expect(cell(page, a!).locator('[data-arm][data-state="ghost"]')).toHaveCount(4 - fixedCount(puzzle, a!));
   });
 
-  test('keys 1 to 9 place the numbered tile on the focused cell', async ({ page }) => {
+  test('digit keys place the numbered tile on the focused cell', async ({ page }) => {
     const [a] = await cellsFor(page, await savedPuzzle(page), 1);
     await page.locator(`[data-gridcell="${a}"]`).focus();
     await page.keyboard.press('2');
     const wanted = await slot(page, 1).locator('[data-tile]').getAttribute('data-tile');
+    await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
+  });
+
+  test('key 0 places the tenth tile of a Hard board', async ({ page }) => {
+    await page.locator('[data-value="hard"]').click();
+    const puzzle = await savedPuzzle(page, 'hard');
+    await expect(page.locator('[data-slot]')).toHaveCount(10);
+    const [a] = await cellsFor(page, puzzle, 9);
+    await page.locator(`[data-gridcell="${a}"]`).focus();
+    await page.keyboard.press('0');
+    const wanted = await slot(page, 9).locator('[data-tile]').getAttribute('data-tile');
     await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
   });
 
@@ -308,7 +320,7 @@ const measureLayout = (page: import('@playwright/test').Page) =>
       bar: rect('header'),
       board: rect('[data-board]'),
       hotbar: rect('[role="toolbar"]'),
-      slots: slots.map((r) => ({ width: r.width, height: r.height })),
+      slots: slots.map((r) => ({ left: Math.round(r.left), top: Math.round(r.top), width: r.width, height: r.height })),
       scrollW: document.documentElement.scrollWidth,
       scrollH: document.documentElement.scrollHeight,
       w: window.innerWidth,
@@ -327,6 +339,9 @@ for (const [width, height, leastBoard] of ROW_VIEWPORTS) {
         await expect(page.locator('[data-slot]').first()).toBeVisible();
         const m = await measureLayout(page);
         expect(m.layout).toBe('row');
+        expect(m.slots).toHaveLength(TIERS[tier as keyof typeof TIERS].size);
+        expect(new Set(m.slots.map((s) => s.left)).size).toBe(2);
+        expect(new Set(m.slots.map((s) => s.top)).size).toBe(Math.ceil(m.slots.length / 2));
         const least = 40;
         for (const s of m.slots) {
           expect(s.width).toBeGreaterThanOrEqual(least);
@@ -436,19 +451,26 @@ for (const width of [320, 375]) {
       }
     });
 
-    test('Hard fits without horizontal scroll and the nine slots share one row', async ({ page }) => {
+    test('Hard fits without horizontal scroll and all its slots are visible in one row', async ({ page }) => {
+      await page.setViewportSize({ width, height: 812 });
       await page.goto('/');
       await page.locator('[data-value="hard"]').click();
-      await expect(page.locator('[data-slot]')).toHaveCount(9);
+      await expect(page.locator('[data-slot]')).toHaveCount(TIERS.hard.size);
       const metrics = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
         inner: window.innerWidth,
+        lefts: [...document.querySelectorAll('[data-slot]')].map((s) => s.getBoundingClientRect().left),
+        rights: [...document.querySelectorAll('[data-slot]')].map((s) => s.getBoundingClientRect().right),
         tops: [...document.querySelectorAll('[data-slot]')].map((s) => Math.round(s.getBoundingClientRect().top)),
         widths: [...document.querySelectorAll('[data-slot]')].map((s) => s.getBoundingClientRect().width),
       }));
       expect(metrics.scroll).toBeLessThanOrEqual(metrics.inner);
+      expect(Math.min(...metrics.lefts)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...metrics.rights)).toBeLessThanOrEqual(metrics.inner);
+      for (const s of await page.locator('[data-slot]').all()) await expect(s).toBeVisible();
       expect(new Set(metrics.tops).size).toBe(1);
-      expect(Math.min(...metrics.widths)).toBeGreaterThan(24);
+      // Ten slots in one row are 28 px at 375 px wide and 23 px at 320 px wide.
+      expect(Math.min(...metrics.widths)).toBeGreaterThan(width === 375 ? 24 : 20);
     });
   });
 }

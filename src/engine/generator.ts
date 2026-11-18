@@ -1,9 +1,9 @@
 import { grade } from './grader';
-import { createRng } from './rng';
 import { randomSolution } from './solver';
 import { hasTranslationSymmetry } from './symmetry';
-import { TIERS, type TierId } from './tiers';
-import { tilesOfClasses, type Tile } from './tiles';
+import { createRng, type Rng } from './rng';
+import { TIERS, tierTileSets, type TierId } from './tiers';
+import { tileClass, type Tile } from './tiles';
 
 export interface Puzzle {
   tier: TierId;
@@ -25,22 +25,35 @@ export function localDateString(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Draws one of the tier's tile sets. */
+export function tileSetFor(tier: TierId, rng: Rng): Tile[] {
+  const sets = tierTileSets(tier);
+  return sets[rng.int(sets.length)]!.slice();
+}
+
+/** Draws random solutions until one has no translation symmetry. Throws when `maxDraws` draws all have it, so a set that only allows symmetric solutions cannot hang the generator. */
+export function asymmetricSolution(tier: TierId, size: number, tiles: Tile[], rng: Rng, maxDraws = 200): Tile[] {
+  const set = [...new Set(tiles.map(tileClass))].join('+');
+  for (let draw = 0; draw < maxDraws; draw++) {
+    const solution = randomSolution({ size, tiles }, rng);
+    if (solution === null) throw new Error(`no solution exists for tier ${tier} with tile set ${set}`);
+    if (!hasTranslationSymmetry(solution, size)) return solution;
+  }
+  throw new Error(`no solution without translation symmetry in ${maxDraws} draws for tier ${tier} with tile set ${set}`);
+}
+
 /**
- * Deterministic per (tier, seed). Starts from a random full solution without translation symmetry and drops givens in random order
+ * Deterministic per (tier, seed). Draws one of the tier's tile sets, then starts from a random full solution without translation symmetry and drops givens in random order
  * while the tier's grader rules still solve the puzzle, down to the tier's givens floor. The rules only remove
  * candidates no solution can use and the givens come from a real solution, so a full grader solve implies the
  * solution is unique. Removal is monotone (a given that cannot be dropped now cannot be dropped after more are
  * gone), so one pass leaves a minimal set.
  */
 export function generate(tier: TierId, seed: string): Puzzle {
-  const { size, classes, rules, minGivens } = TIERS[tier];
-  const tiles = tilesOfClasses(classes);
+  const { size, rules, minGivens } = TIERS[tier];
   const rng = createRng(seed);
-  let solution: Tile[] | null;
-  do {
-    solution = randomSolution({ size, tiles }, rng);
-    if (solution === null) throw new Error(`no solution exists for tier ${tier}`);
-  } while (hasTranslationSymmetry(solution, size));
+  const tiles = tileSetFor(tier, rng);
+  const solution = asymmetricSolution(tier, size, tiles, rng);
   const givens: (Tile | null)[] = solution.slice();
   const order = rng.shuffle(Array.from({ length: size * size }, (_, i) => i));
   let remaining = size * size;

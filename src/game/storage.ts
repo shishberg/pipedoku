@@ -1,7 +1,7 @@
 import type { Puzzle } from '../engine/generator';
-import { TIERS, TIER_IDS, type TierId } from '../engine/tiers';
+import { TIERS, TIER_IDS, tierTileSets, type TierId } from '../engine/tiers';
 import { isWall, modelOf, type Walls } from '../engine/board';
-import { DIRS, hasArm, opposite, tilesOfClasses } from '../engine/tiles';
+import { DIRS, hasArm, opposite } from '../engine/tiles';
 import { validate } from '../engine/validate';
 
 export interface Saved {
@@ -55,8 +55,9 @@ function parsePuzzle(v: unknown, tier: TierId): Puzzle | null {
   const spec = TIERS[tier];
   if (size !== spec.size) return null;
   const cells = (size as number) ** 2;
-  const expected = tilesOfClasses(spec.classes);
-  if (!Array.isArray(tiles) || tiles.length !== expected.length || !tiles.every((t, i) => t === expected[i])) return null;
+  if (!Array.isArray(tiles)) return null;
+  const expected = tierTileSets(tier).find((e) => tiles.length === e.length && tiles.every((t, i) => t === e[i]));
+  if (expected === undefined) return null;
   if (!Array.isArray(givens) || givens.length !== cells || !givens.every((g) => g === null || isTile(g))) return null;
   if (!Array.isArray(solution) || solution.length !== cells || !solution.every(isTile)) return null;
   const puzzle: Puzzle = { tier, size: spec.size, tiles: expected, givens, solution };

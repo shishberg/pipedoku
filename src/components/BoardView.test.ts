@@ -297,6 +297,13 @@ describe('BoardView', () => {
       expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(reversedFirst));
     });
 
+    it('places the tenth tile with the 0 key', async () => {
+      const { wrapper, game } = setup((t) => Array.from({ length: 10 }, (_, i) => t[i === 9 ? 3 : 0]!));
+      await cellKey(wrapper, 5).trigger('keydown', { key: '0' });
+      const expected = hotbarTiles(game.puzzle)[3]!;
+      expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(expected));
+    });
+
     it('clears the cell with Backspace or Delete, and leaves givens alone', async () => {
       const { wrapper, game } = setup();
       game.cycleWall(5, 0);
@@ -325,6 +332,16 @@ describe('BoardView', () => {
       const { wrapper } = setup();
       expect(wrapper.find('svg[role="grid"]').attributes('aria-keyshortcuts')).toContain('Shift+ArrowRight');
       expect(wrapper.findAll('[data-focus-ring]')).toHaveLength(16);
+    });
+
+    it('advertises only the digit keys that have a tile', () => {
+      const keys = (n: number) => {
+        const { wrapper } = setup((t) => Array.from({ length: n }, (_, i) => t[i % t.length]!));
+        return wrapper.find('svg[role="grid"]').attributes('aria-keyshortcuts')!.split(' ').filter((k) => /^\d$/.test(k));
+      };
+      expect(keys(4)).toEqual(['1', '2', '3', '4']);
+      expect(keys(9)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+      expect(keys(10)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
     });
   });
 });

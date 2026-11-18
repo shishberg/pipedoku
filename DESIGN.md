@@ -15,18 +15,20 @@ Tile classes by rotation: empty (1), cross (1), stub/dead-end (4), straight (2),
 
 ## Difficulty tiers
 
-| Tier | Grid | Tile set | Tiles | Grader rules | Min givens |
+| Tier | Grid | Tile sets | Tiles per set | Grader rules | Min givens |
 |---|---|---|---|---|---|
-| Easy | 8×8 | stub + T | 8 | edge, single, hidden | 14 |
-| Medium | 8×8 | L + T | 8 | edge, single, hidden, agree, subset | 0 |
-| Hard | 9×9 | empty + L + T | 9 | edge, single, hidden, agree, subset, probe | 0 |
+| Easy | 8×8 | one of 4, chosen per day from the seed: stub + L, stub + T, L + T, empty + cross + straight + L | 8 | edge, single, hidden | 14 |
+| Medium | 9×9 | one of 4: empty + stub + L, empty + L + T, cross + stub + L, cross + L + T | 9 | edge, single, hidden, agree, subset | 0 |
+| Hard | 10×10 | one of 4: straight + stub + L, straight + L + T, empty + cross + stub + L, empty + cross + L + T | 10 | edge, single, hidden, agree, subset, probe | 0 |
 
-A tier's tile set has exactly as many tiles as the grid has columns. A brute-force survey (`bench/survey.ts`) chose the sizes:
+Every tile set has exactly as many tiles as the grid has columns. The generator draws the day's set from the seeded rng before it draws the solution, so a seed always gives the same set and puzzle. A brute-force survey (`bench/survey.ts`) chose the sizes and the sets:
 
 - Every valid set on a grid smaller than 8×8 is degenerate: at most 80 solutions, at most 8 of 30 sampled solutions distinct up to translation, and 2-4 givens decide the grid. Some sets have no solution (4×4 empty+cross+straight, 7×7 cross+straight+stub, 7×7 empty+straight+T).
-- 8×8 stub+T has 3392 solutions and L+T has 1344. 30 sampled solutions were 23 and 19 distinct, and greedy removal with the basic rules left 5/7/10 and 5/7/8 givens (min/median/max).
-- 9×9 empty+L+T has at least 5000 solutions (27 of 30 distinct, 7/9/11 givens with basic rules, 4/5/7 with probe).
-- 10×10 sets work (generation with probe takes about 200 ms) but the cells are too small on a 375 px phone.
+- 8×8 (solutions; distinct of 30 sampled solutions up to translation): stub+L 1344, 20/30; stub+T 3392, 23/30; L+T 1344, 19/30; empty+cross+straight+L 3264, 18/30. Greedy removal with the basic rules left 5/7/10 givens for stub+T and 5/7/8 for L+T (min/median/max). Excluded as degenerate: empty+cross+straight+stub and empty+cross+straight+T (32 solutions, 4/30).
+- 9×9: empty+stub+L, empty+L+T, cross+stub+L and cross+L+T each have at least 5000 solutions and 27-30 of 30 distinct. For empty+L+T, greedy removal left 7/9/11 givens with basic rules and 4/5/7 with probe. Excluded: empty+stub+T and cross+stub+T (414 solutions, 14/30, and at most 5 solutions up to translation once translation-symmetric ones are rejected).
+- 10×10: straight+stub+L, straight+L+T, empty+cross+stub+L and empty+cross+L+T each have at least 5000 solutions and 28-30 of 30 distinct. Excluded: straight+stub+T and empty+cross+stub+T. They have 2720 solutions and 25/30 and 27/30 distinct, but every solution sampled (60 of 60) was invariant under a toroidal translation, so the generator rejects all of them and never finishes.
+- Generation time with probe on 10×10 is a median of about 225 ms and a p95 of about 500 ms (`pnpm --filter pipedoku bench`, 40 days). Easy and medium take under 15 ms.
+- On a 375 px wide phone, a 10×10 board is 337 px wide, so a cell is about 33 px, and the ten hotbar slots in one row are 28 px wide. At 320 px wide the board is 282 px (cells about 28 px) and the slots are 23 px.
 
 Run it with `pnpm --filter pipedoku survey <size> <class+class>`, for example `pnpm --filter pipedoku survey 8 L+T`.
 
@@ -38,7 +40,7 @@ Minimal-givens puzzles need deep guessing. The generator adds givens until a hum
 - The seed is `pipedoku:v1:YYYY-MM-DD:<tier>`, using the browser's local date. Generation is deterministic for a seed (no `Math.random`, no time-based cutoffs).
 - Generation runs in a Web Worker. If a tier's p95 generation time is over about 1 s, precompute that tier offline into JSON with the same generator and fetch it.
 - The generator rejects solutions that map onto themselves under any toroidal translation (for example, every row being the previous row shifted one column) and draws again from the same rng. The solution picker is a shuffled depth-first search and is not uniform, and it favoured these repeated patterns.
-- localStorage keeps the current puzzle (givens and tile set) and the walls per date and tier, so a generator change after a deploy cannot change today's puzzle. Entries for other dates are pruned. A stored puzzle is discarded when its size or tile set no longer matches its tier, so changing a tier spec drops that tier's saves. The last selected tier is remembered. If the tab stays open past midnight, the new day loads when the tab becomes visible again.
+- localStorage keeps the current puzzle (givens and tile set) and the walls per date and tier, so a generator change after a deploy cannot change today's puzzle. Entries for other dates are pruned. A stored puzzle is valid when its size matches its tier and its tiles equal any one of the tier's sets; otherwise it is discarded, so changing a tier's size or removing a set drops the saves that no longer fit. The last selected tier is remembered. If the tab stays open past midnight, the new day loads when the tab becomes visible again.
 
 ## Interface
 

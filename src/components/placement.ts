@@ -13,7 +13,7 @@ export const CELL = 100;
 
 const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
 
-/** The hotbar's tiles: grouped by class, rotations together. Keys 1 to 9 pick from this order. */
+/** The hotbar's tiles: grouped by class, rotations together. Keys 1 to 9 and 0 pick from this order. */
 export function hotbarTiles(puzzle: Puzzle): Tile[] {
   return [...puzzle.tiles].sort((a, b) => CLASS_ORDER.indexOf(tileClass(a)) - CLASS_ORDER.indexOf(tileClass(b)) || a - b);
 }

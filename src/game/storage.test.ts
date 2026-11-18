@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
 import { initialBoard, type Walls } from '../engine/board';
+import { TIERS, TIER_IDS, tierTileSets } from '../engine/tiers';
+import { tilesOfClasses } from '../engine/tiles';
 import { createStore, type Saved } from './storage';
 import { memoryBackend, throwingBackend } from './testing';
 
@@ -39,12 +41,25 @@ describe('store', () => {
 
   it.each([
     ['another grid size', { ...puzzle, size: 6, givens: new Array(36).fill(null), solution: new Array(36).fill(0) }],
-    ['another tile set', { ...puzzle, tiles: puzzle.tiles.slice(1) }],
+    ['a tile set that is not one of the tier\'s', { ...puzzle, tiles: puzzle.tiles.slice(1) }],
+    ['a tile set from another tier', { ...puzzle, tiles: tilesOfClasses(['straight', 'stub', 'L']) }],
     ['a reordered tile set', { ...puzzle, tiles: [...puzzle.tiles].reverse() }],
   ])('discards a puzzle with %s from the tier spec', (_, p) => {
     const raw = JSON.stringify({ puzzle: p, walls: initialBoard(puzzle), solved: false });
     expect(createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy')).toBeNull();
   });
+
+  it.each(TIER_IDS.flatMap((tier) => tierTileSets(tier).map((tiles) => [tier, tiles] as const)))(
+    'loads a saved %s puzzle with tiles %j',
+    (tier, tiles) => {
+      const size = TIERS[tier].size;
+      const p = { tier, size, tiles, givens: new Array(size * size).fill(null), solution: new Array(size * size).fill(0) };
+      const saved: Saved = { puzzle: p, walls: initialBoard(p), solved: false };
+      const store = createStore(memoryBackend());
+      store.save('2026-11-16', tier, saved);
+      expect(store.load('2026-11-16', tier)).toEqual(saved);
+    },
+  );
 
   it('discards walls that do not fit the puzzle', () => {
     const short: Walls = progress().walls.slice(1);
