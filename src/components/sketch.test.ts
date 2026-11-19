@@ -76,12 +76,20 @@ describe('draftOutline', () => {
     expect(draftOutline(0, { x: 0, y: 0 }, SPAN)).toBe('');
   });
 
-  it('draws a lone arm with a closed end at the centre and two open sides', () => {
-    const chains = draftOutline(0b0001, { x: 0, y: 0 }, SPAN).split('M').filter(Boolean);
-    expect(chains).toHaveLength(1);
-    const n = nums(chains[0]!);
-    expect(Math.max(...n.filter((_, i) => i % 2 === 1))).toBeGreaterThan(48);
-    expect(Math.max(...n.filter((_, i) => i % 2 === 1))).toBeLessThan(54);
+  it('leaves the inner end of a lone arm open: two chains, one per side, none crossing the centre end', () => {
+    // [mask, axis index across the arm]: north and south arms are crossed by x, east and west by y.
+    for (const [mask, across] of [[0b0001, 0], [0b0010, 1], [0b0100, 0], [0b1000, 1]] as const) {
+      const chains = draftOutline(mask, { x: 0, y: 0 }, SPAN).split('M').filter(Boolean);
+      expect(chains).toHaveLength(2);
+      for (const chain of chains) {
+        const side = nums(chain).filter((_, i) => i % 2 === across);
+        expect(side.every((v) => v < 50) || side.every((v) => v > 50)).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the square middle of a two-arm cell closed on its armless sides', () => {
+    expect(draftOutline(0b0101, { x: 0, y: 0 }, SPAN).split('M').filter(Boolean)).toHaveLength(2);
   });
 
   it('draws a corner as one continuous line with no notch', () => {

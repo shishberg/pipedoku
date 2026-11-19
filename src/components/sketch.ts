@@ -79,7 +79,7 @@ const turned = (p: Pt, d: number): Pt => {
 
 /**
  * The outline of the pipes drawn so far in a cell, as a closed ring in cell-local coordinates going clockwise. A lone arm
- * stops flat at the centre. Two or more arms meet in a square middle. The ring's edges along the cell edge are where an arm
+ * stops flat at the centre (the hatched body closes there, but `draftOutline` leaves that end unstroked). Two or more arms meet in a square middle. The ring's edges along the cell edge are where an arm
  * leaves the cell.
  */
 function ring(mask: number): Pt[] {
@@ -101,12 +101,17 @@ function ring(mask: number): Pt[] {
 const onSameEdge = (a: Pt, b: Pt): boolean =>
   (a.x === b.x && (a.x === 0 || a.x === 100)) || (a.y === b.y && (a.y === 0 || a.y === 100));
 
-/** The pencil line round the pipes of a cell: open chains that stop at the cell edge, to join the neighbour's. */
+/**
+ * The pencil line round the pipes of a cell: open chains that stop at the cell edge, to join the neighbour's. A lone arm's
+ * inner end is left open too, so its outline is two chains, one per side, each running from the cell edge to the centre line.
+ */
 export function draftOutline(mask: number, origin: Pt, span: number): string {
   const pts = ring(mask);
   if (pts.length === 0) return '';
   const n = pts.length;
-  const open = (i: number): boolean => onSameEdge(pts[i]!, pts[(i + 1) % n]!);
+  const lone = [0, 1, 2, 3].filter((d) => (mask & (1 << d)) !== 0).length === 1;
+  // In a lone arm's ring the centre end is the segment from point 1 to point 2.
+  const open = (i: number): boolean => (lone && i === 1) || onSameEdge(pts[i]!, pts[(i + 1) % n]!);
   const first = Array.from({ length: n }, (_, i) => i).find(open)!;
   const chains: Pt[][] = [];
   let chain: Pt[] = [];
