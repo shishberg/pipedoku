@@ -1,7 +1,7 @@
 // Renders the Pipedoku card image for the home page: ../../www/content/links/pipedoku/feature.png.
 // The image is the game board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the
 // board, so the 3:2 card image has no bars and no partly cut cells. The board is partly filled.
-// Run: pnpm --filter pipedoku screenshot [easy|medium|hard]
+// Run: pnpm --filter pipedoku screenshot [easy|medium|hard|expert]
 import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';

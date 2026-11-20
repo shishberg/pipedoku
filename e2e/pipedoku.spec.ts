@@ -281,7 +281,7 @@ for (const [name, width, height] of VIEWPORTS) {
   test.describe(name, () => {
     test.use({ viewport: { width, height } });
 
-    for (const tier of ['easy', 'hard']) {
+    for (const tier of ['easy', 'hard', 'expert']) {
       test(`${tier}: title, board and hotbar fit without scrolling`, async ({ page }) => {
         await page.goto('/');
         await page.locator(`[data-value="${tier}"]`).click();
@@ -347,7 +347,7 @@ for (const [width, height, leastBoard] of ROW_VIEWPORTS) {
   test.describe(`side header ${width}x${height}`, () => {
     test.use({ viewport: { width, height } });
 
-    for (const tier of ['easy', 'medium', 'hard']) {
+    for (const tier of ['easy', 'medium', 'hard', 'expert']) {
       test(`${tier}: slots stay tappable and nothing overflows`, async ({ page }) => {
         await page.goto('/');
         await page.locator(`[data-value="${tier}"]`).click();
@@ -443,9 +443,10 @@ for (const width of [320, 375]) {
     test('the top bar fits: every control is inside the viewport and none overlap', async ({ page }) => {
       await page.goto('/');
       await expect(page.locator('[data-undo]')).toBeVisible();
+      await expect(page.locator('[data-value]')).toHaveText(['Easy', 'Medium', 'Hard', 'Expert']);
       const m = await page.evaluate(() => {
         const bar = document.querySelector('header')!.getBoundingClientRect();
-        const rects = ['h1', '[data-undo]', '[data-redo]', '[data-reset]', '[data-theme-toggle]'].map((s) => {
+        const rects = ['h1', ...['easy', 'medium', 'hard', 'expert'].map((t) => `[data-value="${t}"]`), '[data-undo]', '[data-redo]', '[data-reset]', '[data-theme-toggle]'].map((s) => {
           const r = document.querySelector(s)!.getBoundingClientRect();
           return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         });
@@ -466,11 +467,22 @@ for (const width of [320, 375]) {
       }
     });
 
-    test('Hard fits without horizontal scroll and all its slots are visible in one row', async ({ page }) => {
+    test('the four tier buttons share one row and none clips its label', async ({ page }) => {
+      await page.goto('/');
+      const m = await page.locator('[data-value]').evaluateAll((els) =>
+        els.map((e) => ({ top: Math.round(e.getBoundingClientRect().top), clipped: e.scrollWidth > e.clientWidth })),
+      );
+      expect(m).toHaveLength(4);
+      // The selected button sits a few pixels lower, so compare with a tolerance.
+      expect(Math.max(...m.map((b) => b.top)) - Math.min(...m.map((b) => b.top))).toBeLessThan(6);
+      expect(m.some((b) => b.clipped)).toBe(false);
+    });
+
+    test('Expert fits without horizontal scroll and all its slots are visible in one row', async ({ page }) => {
       await page.setViewportSize({ width, height: 812 });
       await page.goto('/');
-      await page.locator('[data-value="hard"]').click();
-      await expect(page.locator('[data-slot]')).toHaveCount(TIERS.hard.size);
+      await page.locator('[data-value="expert"]').click();
+      await expect(page.locator('[data-slot]')).toHaveCount(TIERS.expert.size);
       const metrics = await page.evaluate(() => ({
         scroll: document.documentElement.scrollWidth,
         inner: window.innerWidth,

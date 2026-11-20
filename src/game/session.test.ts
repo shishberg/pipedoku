@@ -194,6 +194,22 @@ describe('createSession', () => {
       expect(s.solvedTiers).toEqual(['easy']);
     });
 
+    it('plays, solves and restores an Expert puzzle', () => {
+      const expert = generate('expert', 'session-expert');
+      expect(expert.size).toBe(10);
+      const backend = memoryBackend();
+      const game = createGame(expert);
+      solve(game);
+      expect(game.solved).toBe(true);
+      createStore(backend).save(date, 'expert', { puzzle: expert, walls: game.board, solved: true });
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(backend));
+      s.select('expert');
+      expect(pending).toHaveLength(0);
+      expect(s.current?.solved).toBe(true);
+      expect(s.solvedTiers).toEqual(['expert']);
+    }, 30_000);
+
     it('keeps playing when storage throws', async () => {
       const { loader, pending } = manualLoader();
       const s = createSession(loader, () => date, createStore(throwingBackend()));

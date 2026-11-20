@@ -80,7 +80,7 @@ describe('generate', () => {
 
   for (const tier of TIER_IDS) {
     it(`${tier}: daily solutions have no translation symmetry`, () => {
-      for (let d = 1; d <= (tier === 'hard' ? 12 : 30); d++) {
+      for (let d = 1; d <= (TIERS[tier].size === 10 ? 12 : 30); d++) {
         const day = `2026-04-${String(d).padStart(2, '0')}`;
         const p = generate(tier, `pipedoku:v1:${day}:${tier}`);
         expect(hasTranslationSymmetry(p.solution, p.size), day).toBe(false);

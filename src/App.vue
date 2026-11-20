@@ -15,6 +15,7 @@ const LABELS: Record<TierId, string> = {
   easy: 'Easy',
   medium: 'Medium',
   hard: 'Hard',
+  expert: 'Expert',
 };
 
 const tiers = TIER_IDS.map((id) => ({ value: id, label: LABELS[id] }));
@@ -123,6 +124,14 @@ const tier = computed<TierId>({
   --shell-side-max: calc(
     2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--board-shadow) + var(--hotbar-room) + 2 * var(--space-5)
   );
+}
+/* Below 360 px the four tier buttons share one row instead of wrapping to three and one. */
+@media (max-width: 359px) {
+  .pipedoku :deep(.segment) {
+    flex-basis: 0;
+    padding-inline: 2px;
+    font-size: 0.9em;
+  }
 }
 .loading {
   aspect-ratio: 1;

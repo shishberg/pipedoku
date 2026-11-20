@@ -114,6 +114,21 @@ describe('store', () => {
     expect([...backend.data.keys()].sort()).toEqual(['other', KEY, 'pipedoku:v1:tier'].sort());
   });
 
+  it('remembers Expert as the last tier', () => {
+    const store = createStore(memoryBackend());
+    store.setLastTier('expert');
+    expect(store.lastTier()).toBe('expert');
+  });
+
+  it('loads a Hard puzzle saved before Expert existed', () => {
+    const size = TIERS.hard.size;
+    const tiles = tierTileSets('hard')[0]!;
+    const p = { tier: 'hard' as const, size, tiles, givens: new Array(size * size).fill(null), solution: new Array(size * size).fill(0) };
+    const raw = JSON.stringify({ puzzle: p, walls: initialBoard(p), solved: true });
+    const loaded = createStore(memoryBackend({ 'pipedoku:v1:2026-11-16:hard': raw })).load('2026-11-16', 'hard');
+    expect(loaded).toMatchObject({ solved: true, puzzle: { tier: 'hard', size: 10 } });
+  });
+
   it('remembers the last tier and ignores a bad value', () => {
     const backend = memoryBackend();
     const store = createStore(backend);

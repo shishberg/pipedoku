@@ -12,4 +12,23 @@ describe('tier specs', () => {
       expect(new Set(keys).size).toBe(keys.length);
     });
   }
+
+  it('lists the four tiers from easiest to hardest', () => {
+    expect([...TIER_IDS]).toEqual(['easy', 'medium', 'hard', 'expert']);
+  });
+
+  it('allows the subset rule from Hard and the probe rule only in Expert', () => {
+    expect(TIERS.easy.rules).toEqual(['edge', 'single', 'hidden']);
+    expect(TIERS.medium.rules).toEqual(['edge', 'single', 'hidden', 'agree']);
+    expect(TIERS.hard.rules).toEqual(['edge', 'single', 'hidden', 'agree', 'subset']);
+    expect(TIERS.expert.rules).toEqual(['edge', 'single', 'hidden', 'agree', 'subset', 'probe']);
+  });
+
+  it('keeps Medium and Hard sizes and gives Expert the same size, sets and floor as Hard', () => {
+    expect(TIERS.medium.size).toBe(9);
+    expect(TIERS.hard.size).toBe(10);
+    expect(TIERS.expert.size).toBe(10);
+    expect(TIERS.expert.sets).toEqual(TIERS.hard.sets);
+    expect(TIERS.expert.minGivens).toBe(0);
+  });
 });

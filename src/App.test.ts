@@ -23,18 +23,28 @@ const stubLoader = (): PuzzleLoader & { calls: string[] } => {
 };
 
 describe('App', () => {
-  it('shows the title and the three tiers, with the first selected', async () => {
+  it('shows the title and the four tiers, with the first selected', async () => {
     const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('h1').text()).toBe('Pipedoku');
     const tiers = wrapper.findAll('[data-value]');
-    expect(tiers.map((t) => t.text())).toEqual(['Easy', 'Medium', 'Hard']);
-    expect(tiers.map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'false', 'false']);
+    expect(tiers.map((t) => t.text())).toEqual(['Easy', 'Medium', 'Hard', 'Expert']);
+    expect(tiers.map((t) => t.attributes('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
   });
 
   it('names the difficulty group and builds it from the engine tiers', () => {
     const wrapper = mountApp({ loader: stubLoader() });
     expect(wrapper.find('[role="group"]').attributes('aria-label')).toBe('Difficulty');
     expect(wrapper.findAll('[data-value]').map((t) => t.attributes('data-value'))).toEqual([...TIER_IDS]);
+  });
+
+  it('selects and loads Expert', async () => {
+    const loader = stubLoader();
+    const wrapper = mountApp({ loader });
+    await flushPromises();
+    await wrapper.find('[data-value="expert"]').trigger('click');
+    await flushPromises();
+    expect(loader.calls).toEqual(['easy', 'expert']);
+    expect(wrapper.find('[data-value="expert"]').attributes('aria-pressed')).toBe('true');
   });
 
   it('has a theme toggle', () => {
