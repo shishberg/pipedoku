@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { TOUCH_LIFT } from '../src/components/placement';
 import { TIERS } from '../src/engine/tiers';
-import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, hotbarOrder, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, touchDrag } from './helpers';
+import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, fitsAtStart, hotbarOrder, menuItem, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, touchDrag } from './helpers';
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 1000 } });
@@ -31,10 +31,12 @@ test.describe('desktop', () => {
     const puzzle = await savedPuzzle(page);
     const given = puzzle.givens.findIndex((g) => g !== null);
     const before = await cell(page, given).innerHTML();
+    // Some days' puzzles already have an open cell that the givens finish, so count rather than expect none.
+    const finished = await page.locator('[data-art] g[data-view="tile"]').count();
     await mouseDrag(page, await centre(slot(page, 0)), await cellPoint(page, given));
     expect(await cell(page, given).innerHTML()).toBe(before);
     await mouseDrag(page, await centre(slot(page, 0)), { x: 5, y: 5 });
-    await expect(page.locator('[data-art] g[data-view="tile"]')).toHaveCount(0);
+    await expect(page.locator('[data-art] g[data-view="tile"]')).toHaveCount(finished);
   });
 
   test('dropping a tile that conflicts with a given shows a blocked target and leaves the board unchanged', async ({ page }) => {
@@ -196,6 +198,71 @@ test.describe('desktop', () => {
     await page.keyboard.press(`Shift+${['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'][wall.dir]}`);
     await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
     await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
+  });
+
+  /** An open cell where some tiles fit and some do not, with the tiles that fit and the ones that do not. */
+  const mixedCell = async (page: import('@playwright/test').Page) => {
+    const puzzle = await savedPuzzle(page);
+    const order = await hotbarOrder(page);
+    for (const c of openCells(puzzle)) {
+      const fits = order.filter((t) => fitsAtStart(puzzle, c, t));
+      if (fits.length > 0 && fits.length < order.length) return { puzzle, cell: c, fits, out: order.filter((t) => !fits.includes(t)), order };
+    }
+    throw new Error('no open cell where only some tiles fit');
+  };
+
+  test('right-clicking a cell opens a menu of the tiles; those that do not fit are crossed out and choosing one places it', async ({ page }) => {
+    const { cell: target, fits, out, order } = await mixedCell(page);
+    await page.locator(`[data-gridcell="${target}"]`).click({ button: 'right', position: { x: 4, y: 4 }, force: true });
+    const menu = page.locator('[role="menu"]');
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('[role="menuitem"]')).toHaveCount(order.length);
+    expect(await menu.locator('[role="menuitem"] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))))).toEqual(order);
+    for (const t of fits) await expect(menuItem(page, t)).not.toHaveAttribute('aria-disabled', 'true');
+    for (const t of out) {
+      await expect(menuItem(page, t)).toHaveAttribute('aria-disabled', 'true');
+      await expect(menuItem(page, t).locator('[data-crossed]')).toHaveCount(1);
+    }
+    await menuItem(page, out[0]!).click({ force: true });
+    await expect(menu).toBeVisible();
+    await menuItem(page, fits[0]!).click();
+    await expect(menu).toHaveCount(0);
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', String(fits[0]));
+  });
+
+  test('a right-click does not cycle a wall, and Escape closes the menu and returns focus to the cell', async ({ page }) => {
+    const wall = softWalls(await savedPuzzle(page))[0]!;
+    const zone = hit(page, wall.cell, wall.dir);
+    await zone.click({ button: 'right' });
+    await expect(page.locator('[role="menu"]')).toBeVisible();
+    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'ghost');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
+    await expect(page.locator(`[data-gridcell="${wall.cell}"]`)).toBeFocused();
+  });
+
+  test('the keyboard opens the menu on a focused cell, moves through it and places a tile with Enter', async ({ page }) => {
+    const { cell: target, fits } = await mixedCell(page);
+    await page.locator(`[data-gridcell="${target}"]`).focus();
+    await page.keyboard.press('ContextMenu');
+    await expect(page.locator('[role="menu"]')).toBeVisible();
+    await expect(menuItem(page, fits[0]!)).toBeFocused();
+    const next = fits[1];
+    if (next !== undefined) {
+      while (!(await menuItem(page, next).evaluate((e) => e === document.activeElement))) await page.keyboard.press('ArrowRight');
+    }
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', String(next ?? fits[0]));
+    await expect(page.locator(`[data-gridcell="${target}"]`)).toBeFocused();
+  });
+
+  test('a pointerdown outside the menu closes it', async ({ page }) => {
+    const { cell: target } = await mixedCell(page);
+    await page.locator(`[data-gridcell="${target}"]`).click({ button: 'right', position: { x: 4, y: 4 }, force: true });
+    await expect(page.locator('[role="menu"]')).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(page.locator('[role="menu"]')).toHaveCount(0);
   });
 
   test('progress survives a reload without generating the puzzle again', async ({ page }) => {

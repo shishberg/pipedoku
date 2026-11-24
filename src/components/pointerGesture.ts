@@ -14,7 +14,7 @@ export interface Gesture {
 }
 
 /** After a drag the browser still sends a click to the pressed element. Swallows that one click, whenever it arrives, until the next press. */
-function swallowNextClick(): void {
+export function swallowNextClick(): void {
   const done = (): void => {
     window.removeEventListener('click', stop, true);
     window.removeEventListener('pointerdown', done, true);
@@ -30,13 +30,22 @@ function swallowNextClick(): void {
   window.addEventListener('pointerdown', done, true);
 }
 
+/** Ends of the gestures being followed, so something else (a menu opening) can stop them. */
+const running = new Set<() => void>();
+
+/** Cancels every gesture being followed: a drag already started gets `onCancel`, and a press that is not a drag yet never becomes one. */
+export function cancelActiveGestures(): void {
+  for (const stop of [...running]) stop();
+}
+
 /**
  * Follows one pointer from a `pointerdown` until it is released. Mouse, pen and touch all arrive as pointer events,
  * and capturing the pointer keeps them flowing when it leaves the pressed element.
  * A press that never passes the threshold reports nothing, so taps are left to `click`.
  */
 export function trackGesture(down: PointerEvent, gesture: Gesture): void {
-  if (!down.isPrimary || (down.pointerType === 'mouse' && down.button !== 0)) return;
+  // Ctrl+click is a right click on macOS, so it is not a primary press.
+  if (!down.isPrimary || (down.pointerType === 'mouse' && (down.button !== 0 || down.ctrlKey))) return;
   const target = down.currentTarget as Element | null;
   const id = down.pointerId;
   let active = false;
@@ -60,6 +69,7 @@ export function trackGesture(down: PointerEvent, gesture: Gesture): void {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', up);
     window.removeEventListener('pointercancel', cancel);
+    running.delete(abort);
     try {
       target?.releasePointerCapture(id);
     } catch {
@@ -73,9 +83,11 @@ export function trackGesture(down: PointerEvent, gesture: Gesture): void {
       gesture.onCancel();
     }
   };
+  const abort = (): void => finish(new PointerEvent('pointercancel', { pointerId: id }), false);
   const up = (e: PointerEvent): void => finish(e, true);
   const cancel = (e: PointerEvent): void => finish(e, false);
 
+  running.add(abort);
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', up);
   window.addEventListener('pointercancel', cancel);

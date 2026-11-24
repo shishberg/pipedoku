@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { trackGesture, type Gesture } from './pointerGesture';
+import { cancelActiveGestures, trackGesture, type Gesture } from './pointerGesture';
 
 const pointer = (type: string, init: { x: number; y: number; pointerType?: string }): PointerEvent =>
   new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: init.pointerType ?? 'mouse', clientX: init.x, clientY: init.y });
@@ -83,5 +83,37 @@ describe('click after a drag', () => {
     vi.advanceTimersByTime(2000);
     s.target.click();
     expect(s.clicks).toHaveBeenCalledOnce();
+  });
+});
+
+describe('cancelActiveGestures', () => {
+  it('cancels a running drag, so later movement and release report nothing', () => {
+    const { gesture, move, up } = setup('mouse');
+    move(140, 100);
+    cancelActiveGestures();
+    expect(gesture.onCancel).toHaveBeenCalledOnce();
+    move(160, 100);
+    up(160, 100);
+    expect(gesture.onMove).toHaveBeenCalledOnce();
+    expect(gesture.onEnd).not.toHaveBeenCalled();
+  });
+
+  it('stops a press that has not become a drag yet from becoming one', () => {
+    const { gesture, move } = setup('mouse');
+    cancelActiveGestures();
+    move(160, 100);
+    expect(gesture.onStart).not.toHaveBeenCalled();
+    expect(gesture.onCancel).not.toHaveBeenCalled();
+  });
+
+  it('ignores a mouse press with Ctrl held, which the platform treats as a right click', () => {
+    const target = document.createElement('button');
+    document.body.append(target);
+    const gesture: Gesture = { onStart: vi.fn(), onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
+    const down = new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, ctrlKey: true, clientX: 100, clientY: 100 });
+    Object.defineProperty(down, 'currentTarget', { value: target });
+    trackGesture(down, gesture);
+    window.dispatchEvent(pointer('pointermove', { x: 150, y: 100 }));
+    expect(gesture.onStart).not.toHaveBeenCalled();
   });
 });

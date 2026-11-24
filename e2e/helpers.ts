@@ -1,4 +1,5 @@
-import { canPlace, fixedWalls, modelOf, wallIndex } from '../src/engine/board';
+import { canPlace, fixedWalls, initialBoard, modelOf, wallIndex } from '../src/engine/board';
+import { tileFits } from '../src/engine/fit';
 import type { Puzzle } from '../src/engine/generator';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 
@@ -32,6 +33,12 @@ const asPuzzle = (p: StoredPuzzle): Puzzle => ({ ...p, tier: 'easy', size: Math.
 export const neighbourOf = (p: StoredPuzzle, cell: number, dir: number): number => modelOf(asPuzzle(p)).neighbour[cell * 4 + dir]!;
 
 export const placeable = (p: StoredPuzzle, cell: number, tile: number): boolean => canPlace(asPuzzle(p), cell, tile);
+
+/** True when the tile fits the cell on the board as it starts, with only the givens set. */
+export const fitsAtStart = (p: StoredPuzzle, cell: number, tile: number): boolean => tileFits(asPuzzle(p), initialBoard(asPuzzle(p)), cell, tile);
+
+/** The right-click menu's item for a tile. */
+export const menuItem = (page: Page, tile: number): Locator => page.locator(`[role="menuitem"]:has([data-tile="${tile}"])`);
 
 export interface WallRef {
   cell: number;

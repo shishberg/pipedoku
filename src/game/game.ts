@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/generator';
-import { canPlace, fixedWalls, initialBoard, modelOf, NEXT_WALL, wallIndex, type Wall, type Walls } from '../engine/board';
+import { canPlace, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall, type Walls } from '../engine/board';
 import { validate, type Validation } from '../engine/validate';
 import { DIRS, hasArm, type Dir, type Tile } from '../engine/tiles';
 
@@ -15,7 +15,7 @@ function withWalls(board: Walls, changes: readonly (readonly [number, Wall])[]):
 export function cycleWall(puzzle: Puzzle, board: Walls, cell: number, dir: Dir): Walls {
   const i = wallIndex(modelOf(puzzle), cell, dir);
   if (board[i] === undefined || fixedWalls(puzzle)[i] !== null) return board;
-  return withWalls(board, [[i, NEXT_WALL[board[i]!]]]);
+  return withWalls(board, [[i, nextWall(puzzle, board, cell, dir)]]);
 }
 
 /** Sets all four walls of `cell` to `tile`, or changes nothing when `canPlace` says no. */

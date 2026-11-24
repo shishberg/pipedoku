@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { E, N, S, W, rotate, tileClass, tilesOfClasses, rotations, type TileClass } from './tiles';
+import { E, N, S, W, rotate, tileClass, tileLabel, tilesOfClasses, rotations, type TileClass } from './tiles';
 import { TIERS, TIER_IDS } from './tiers';
 
 describe('tiles', () => {
@@ -29,6 +29,16 @@ describe('tiles', () => {
     expect(new Set(rotations(N | E)).size).toBe(4);
     expect(new Set(rotations(N | S)).size).toBe(2);
     expect(rotations(0)).toEqual([0]);
+  });
+
+  it('names a tile by its class and its arms', () => {
+    expect(tileLabel(0)).toBe('empty');
+    expect(tileLabel(15)).toBe('cross');
+    expect(tileLabel(N)).toBe('stub, north');
+    expect(tileLabel(N | S)).toBe('straight, north and south');
+    expect(tileLabel(E | S)).toBe('L, east and south');
+    expect(tileLabel(N | E | W)).toBe('T, north, east and west');
+    expect(new Set(Array.from({ length: 16 }, (_, t) => tileLabel(t))).size).toBe(16);
   });
 
   it('every tier tile set is closed under rotation', () => {

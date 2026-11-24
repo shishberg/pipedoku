@@ -44,6 +44,17 @@ export function tileClass(t: Tile): TileClass {
   }
 }
 
+const DIR_WORDS = ['north', 'east', 'south', 'west'];
+
+/** A short spoken name: the class, then the arms for every class that has some but not all, for example "L, east and south". */
+export function tileLabel(t: Tile): string {
+  const cls = tileClass(t);
+  if (cls === 'empty' || cls === 'cross') return cls;
+  const arms = DIRS.filter((d) => hasArm(t, d)).map((d) => DIR_WORDS[d]!);
+  const list = arms.length > 1 ? `${arms.slice(0, -1).join(', ')} and ${arms.at(-1)}` : arms[0]!;
+  return `${cls}, ${list}`;
+}
+
 /** Set bits in a 16-bit value. */
 export function popcount(x: number): number {
   x -= (x >>> 1) & 0x5555;

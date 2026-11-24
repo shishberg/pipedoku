@@ -1,6 +1,6 @@
 import type { Puzzle } from './generator';
 import { getModel, type Model } from './model';
-import { DIRS, hasArm, type Dir, type Tile } from './tiles';
+import { DIRS, hasArm, opposite, type Dir, type Tile } from './tiles';
 
 /** What a wall between two cells holds: undecided, a pipe through it, or sealed. */
 export type Wall = 'ghost' | 'pipe' | 'none';
@@ -72,6 +72,43 @@ export function fixedWalls(puzzle: Puzzle): readonly (Wall | null)[] {
 
 export function initialBoard(puzzle: Puzzle): Walls {
   return fixedWalls(puzzle).map((f) => f ?? 'ghost');
+}
+
+/**
+ * True when the wall on side `dir` of `cell` cannot take `state` because it would finish one of the two cells that share it
+ * as a tile outside the puzzle's set. A cell only counts once its other three walls are decided.
+ */
+function ruledOut(puzzle: Puzzle, board: Walls, cell: number, dir: Dir, state: 'pipe' | 'none'): boolean {
+  const m = modelOf(puzzle);
+  const sides: readonly (readonly [number, Dir])[] = [
+    [cell, dir],
+    [m.neighbour[cell * 4 + dir]!, opposite(dir)],
+  ];
+  return sides.some(([c, side]) => {
+    let tile = state === 'pipe' ? 1 << side : 0;
+    for (const d of DIRS) {
+      if (d === side) continue;
+      const w = board[wallIndex(m, c, d)];
+      if (w === 'ghost') return false;
+      if (w === 'pipe') tile |= 1 << d;
+    }
+    return m.tileIndex[tile]! < 0;
+  });
+}
+
+/**
+ * The state a click on the wall on side `dir` of `cell` sets next: the normal cycle (ghost, pipe, none, ghost),
+ * except that a state is skipped when it would make a cell a tile that is not in the puzzle's set.
+ * When both pipe and none are ruled out, or neither is, the normal cycle applies. This does not look at rows or columns.
+ */
+export function nextWall(puzzle: Puzzle, board: Walls, cell: number, dir: Dir): Wall {
+  const current = board[wallIndex(modelOf(puzzle), cell, dir)]!;
+  const pipeOut = ruledOut(puzzle, board, cell, dir, 'pipe');
+  const noneOut = ruledOut(puzzle, board, cell, dir, 'none');
+  let next = NEXT_WALL[current];
+  if (pipeOut === noneOut) return next;
+  while ((next === 'pipe' && pipeOut) || (next === 'none' && noneOut)) next = NEXT_WALL[next];
+  return next;
 }
 
 /** True when `tile` can go in `cell`: the cell is not a given and no fixed wall of it disagrees. */

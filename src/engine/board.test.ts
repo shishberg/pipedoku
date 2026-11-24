@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, cellArms, finishedTile, fixedWalls, initialBoard, modelOf, wallIndex } from './board';
+import { canPlace, cellArms, finishedTile, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall } from './board';
 import type { Puzzle } from './generator';
 
 /** 4x4, the four elbows, cell 0 is a given N+E elbow. */
@@ -59,5 +59,71 @@ describe('canPlace', () => {
 
   it('allows anything away from the givens', () => {
     for (const t of puzzle.tiles) expect(canPlace(puzzle, 10, t)).toBe(true);
+  });
+});
+
+describe('nextWall', () => {
+  const start = initialBoard(puzzle);
+  /** Cell 5's north, south and west walls decided; its east wall (shared with cell 6) is left to the test. */
+  const around5 = (n: Wall, s: Wall, w: Wall): Wall[] => {
+    const b = [...start];
+    b[wallIndex(m, 5, 0)] = n;
+    b[wallIndex(m, 5, 2)] = s;
+    b[wallIndex(m, 5, 3)] = w;
+    return b;
+  };
+  const withEast = (b: readonly Wall[], v: Wall): Wall[] => b.map((x, i) => (i === wallIndex(m, 5, 1) ? v : x));
+
+  it('follows ghost, pipe, none, ghost when nothing is ruled out', () => {
+    expect(nextWall(puzzle, start, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(start, 'pipe'), 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(start, 'none'), 5, 1)).toBe('ghost');
+  });
+
+  it('skips none when the cell would then be a stub, which is not in the set', () => {
+    const b = around5('pipe', 'none', 'none'); // east pipe gives the elbow N+E, east none gives the stub N
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('ghost');
+  });
+
+  it('skips pipe when the cell would then be a T, which is not in the set', () => {
+    const b = around5('pipe', 'none', 'pipe'); // east pipe gives the T N+E+W, east none gives the elbow N+W
+    expect(nextWall(puzzle, b, 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
+  });
+
+  it('moves a wall that holds the ruled-out state on to the next allowed state', () => {
+    const b = around5('pipe', 'none', 'pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none'); // pipe is ruled out
+    const c = around5('pipe', 'none', 'none');
+    expect(nextWall(puzzle, withEast(c, 'none'), 5, 1)).toBe('ghost'); // none is ruled out
+  });
+
+  it('uses the normal cycle when both states are ruled out', () => {
+    const b = around5('none', 'none', 'none'); // a stub or an empty tile, neither in the set
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+  });
+
+  it('uses the normal cycle while another wall of both cells is undecided', () => {
+    const b = around5('pipe', 'none', 'ghost');
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+  });
+
+  it('rules a state out because of the neighbour that shares the wall', () => {
+    const b = [...start];
+    for (const [d, w] of [[0, 'pipe'], [1, 'none'], [2, 'none']] as const) b[wallIndex(m, 6, d)] = w;
+    // Cell 6 would be the stub N if its west wall were none.
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, b, 6, 3)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('ghost');
+  });
+
+  it('works across the wrap', () => {
+    const b = [...start];
+    for (const [d, w] of [[0, 'pipe'], [2, 'none'], [1, 'none']] as const) b[wallIndex(m, 4, d)] = w;
+    // Cell 7's east wall is cell 4's west wall, and cell 4 would be the stub N if that wall were none.
+    expect(nextWall(puzzle, b, 7, 1)).toBe('pipe');
   });
 });

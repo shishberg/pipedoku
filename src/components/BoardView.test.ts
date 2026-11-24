@@ -274,16 +274,19 @@ describe('BoardView', () => {
     expect(cell.find('[data-tile]').attributes('data-tile')).toBe('6');
   });
 
-  it('turns a finished tile into the matching new tile or back to arms when an arm is cycled', async () => {
+  it('turns a finished tile back to arms when an arm is cycled, skipping a state that would not be in the set', async () => {
     const { wrapper } = setup();
     await place(wrapper, 5, 6);
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(cellEl(wrapper, 5).find('[data-tile]').attributes('data-tile')).toBe('4');
+    await hit(wrapper, 5, 1).trigger('click'); // none would leave the stub S, so the pipe goes straight to undecided
+    expect(cellEl(wrapper, 5).attributes('data-view')).toBe('arms');
+    expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('ghost');
+    await hit(wrapper, 5, 1).trigger('click'); // pipe gives the elbow again
+    expect(cellEl(wrapper, 5).find('[data-tile]').attributes('data-tile')).toBe('6');
     await hit(wrapper, 5, 3).trigger('click');
     expect(cellEl(wrapper, 5).attributes('data-view')).toBe('arms');
     expect(arm(wrapper, 5, 3).attributes('data-state')).toBe('ghost');
     expect(arm(wrapper, 5, 2).attributes('data-state')).toBe('pipe');
-    expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('none');
+    expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('pipe');
   });
 
   it('shows a given as a locked tile with no hit zones', async () => {

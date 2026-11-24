@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
 import { getModel } from '../engine/model';
-import { DIRS, opposite, type Dir, type Tile } from '../engine/tiles';
-import { cellArms, fixedWalls, NEXT_WALL, wallIndex, type ArmQuad } from '../engine/board';
+import { DIRS, opposite, tileLabel, type Dir, type Tile } from '../engine/tiles';
+import { cellArms, fixedWalls, nextWall, wallIndex, type ArmQuad } from '../engine/board';
+import { tileFits } from '../engine/fit';
 import BoardFrame from './BoardFrame.vue';
 import CellFlagFrame from './CellFlagFrame.vue';
 import CellView, { type CellFlag, type CellWin } from './CellView.vue';
 import HatchPattern from './HatchPattern.vue';
+import TileArt from './TileArt.vue';
 import type { WinView } from '../game/water';
 import { CELL, cellOrigin } from './placement';
 import { wallMark } from './sketch';
+import { cancelActiveGestures, swallowNextClick } from './pointerGesture';
 import { turn } from './turn';
 
 const props = withDefaults(
@@ -110,6 +113,7 @@ watch(
     hoverWall.value = null;
     hoverCell.value = null;
     pressed.value = false;
+    closeMenu();
   },
 );
 /** The cell to mark as a drop target: the one a hotbar drag is over, or the one the mouse is over while a tile is armed. */
@@ -121,9 +125,9 @@ const dropTarget = computed(() => {
 /** The two arms that make up the hovered wall: this side of the cell and the neighbour's facing side. A click on the wall changes both. */
 const wallZones = computed(() => {
   const w = hoverWall.value;
-  if (w === null || props.game.locked || props.hover !== null || props.armed !== null) return null;
+  if (w === null || menu.value !== null || props.game.locked || props.hover !== null || props.armed !== null) return null;
   const other = model.value.neighbour[w.cell * 4 + w.dir]!;
-  const next = NEXT_WALL[armsByCell.value[w.cell]![w.dir]];
+  const next = nextWall(props.game.puzzle, props.game.board, w.cell, w.dir);
   return [
     { cell: w.cell, dir: w.dir },
     { cell: other, dir: opposite(w.dir) },
@@ -150,7 +154,10 @@ function leave(): void {
 function leavePress(): void {
   pressed.value = false;
 }
+/** A press or click that opens the context menu rather than acting on the board: the right button, or Ctrl+click on macOS. */
+const secondary = (e: MouseEvent): boolean => e.button !== 0 || e.ctrlKey;
 function press(e: PointerEvent, cell: number, dir: Dir): void {
+  if (e.pointerType === 'mouse' && secondary(e)) return;
   pressed.value = e.pointerType === 'mouse' && !isFixed(cell, dir);
   if (pressed.value) {
     // A drag can end somewhere that never sees the zone's own pointerup.
@@ -224,10 +231,128 @@ function onKeydown(e: KeyboardEvent, i: number): void {
   }
 }
 
-function tap(cell: number, dir: Dir): void {
+function tap(e: MouseEvent, cell: number, dir: Dir): void {
+  if (secondary(e)) return;
   if (props.armed === null) props.game.cycleWall(cell, dir);
   else props.game.placeTile(cell, props.armed);
 }
+/** The tile menu: the cell it is for and the cell's on-screen box, which the menu is placed against. */
+const menu = ref<{ cell: number; anchor: DOMRect } | null>(null);
+const menuEl = ref<HTMLElement | null>(null);
+/** Where the menu sits in viewport pixels once it has been measured, so it stays inside the window. */
+const menuPos = ref<{ left: number; top: number } | null>(null);
+const MENU_GAP = 6;
+const MENU_MARGIN = 8;
+/** Every tile in hotbar order, and whether it fits the menu's cell. Follows the board, so an undo while the menu is open stays correct. */
+const menuItems = computed(() => {
+  const m = menu.value;
+  if (m === null) return [];
+  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, m.cell, tile) }));
+});
+const menuStyle = computed(() => {
+  const m = menu.value;
+  if (m === null) return {};
+  if (menuPos.value === null) return { left: `${m.anchor.left}px`, top: `${m.anchor.bottom}px`, visibility: 'hidden' as const };
+  return { left: `${menuPos.value.left}px`, top: `${menuPos.value.top}px` };
+});
+
+const focusCell = (cell: number): void => root.value?.querySelector<HTMLElement>(`[data-gridcell="${cell}"]`)?.focus();
+const menuButtons = (): HTMLElement[] => [...(menuEl.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+/** Below the cell and centred on it, or above it when there is no room below, and always inside the viewport. */
+function placeMenu(): void {
+  const m = menu.value;
+  const el = menuEl.value;
+  if (m === null || el === null) return;
+  const { width, height } = el.getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+  const a = m.anchor;
+  const left = Math.max(MENU_MARGIN, Math.min(a.left + a.width / 2 - width / 2, vw - width - MENU_MARGIN));
+  let top = a.bottom + MENU_GAP;
+  if (top + height > vh - MENU_MARGIN) top = a.top - MENU_GAP - height;
+  menuPos.value = { left, top: Math.max(MENU_MARGIN, Math.min(top, vh - height - MENU_MARGIN)) };
+}
+
+async function openMenu(e: MouseEvent, cell: number): Promise<void> {
+  if (props.game.locked || isGiven(cell)) return;
+  e.preventDefault();
+  cancelActiveGestures();
+  pressed.value = false;
+  const box = (e.currentTarget as Element).getBoundingClientRect();
+  menuPos.value = null;
+  menu.value = { cell, anchor: box };
+  await nextTick();
+  placeMenu();
+  await nextTick(); // the menu is hidden until it has a position, and a hidden element cannot take focus
+  const buttons = menuButtons();
+  (buttons.find((b) => b.getAttribute('aria-disabled') !== 'true') ?? buttons[0])?.focus({ preventScroll: true });
+}
+
+function closeMenu(refocus = false): void {
+  const cell = menu.value?.cell;
+  menu.value = null;
+  menuPos.value = null;
+  if (refocus && cell !== undefined) focusCell(cell);
+}
+
+function choose(tile: Tile, fits: boolean): void {
+  const cell = menu.value?.cell;
+  if (!fits || cell === undefined) return;
+  props.game.placeTile(cell, tile);
+  closeMenu(true);
+}
+
+function onMenuKeydown(e: KeyboardEvent): void {
+  const buttons = menuButtons();
+  const at = buttons.indexOf(e.target as HTMLElement);
+  const go = (i: number): void => {
+    e.preventDefault();
+    buttons[(i + buttons.length) % buttons.length]?.focus();
+  };
+  switch (e.key) {
+    case 'ArrowRight':
+    case 'ArrowDown':
+      return go(at + 1);
+    case 'ArrowLeft':
+    case 'ArrowUp':
+      return go(at - 1);
+    case 'Home':
+      return go(0);
+    case 'End':
+      return go(buttons.length - 1);
+    case 'Escape':
+      e.preventDefault();
+      e.stopPropagation(); // the hotbar's document-level Escape would also drop the armed tile
+      return closeMenu(true);
+    case 'Tab':
+      return closeMenu(true);
+  }
+}
+
+function onDocPointerDown(e: Event): void {
+  if (menuEl.value?.contains(e.target as Node)) return;
+  closeMenu();
+  // The press only dismisses the menu: the click it leads to must not reach the board.
+  if ((e as PointerEvent).button === 0) swallowNextClick();
+}
+const dismiss = (): void => closeMenu();
+/** The menu is placed in viewport pixels, so a scroll or resize would leave it away from its cell. */
+watch(
+  () => menu.value !== null,
+  (open) => (open ? listenWhileOpen() : stopListening()),
+);
+function listenWhileOpen(): void {
+  document.addEventListener('pointerdown', onDocPointerDown, true);
+  window.addEventListener('resize', dismiss);
+  window.addEventListener('scroll', dismiss, true);
+}
+function stopListening(): void {
+  document.removeEventListener('pointerdown', onDocPointerDown, true);
+  window.removeEventListener('resize', dismiss);
+  window.removeEventListener('scroll', dismiss, true);
+}
+onBeforeUnmount(stopListening);
 </script>
 
 <template>
@@ -326,6 +451,7 @@ function tap(cell: number, dir: Dir): void {
               class="cell"
               @focus="focused = (row - 1) * size + col - 1"
               @keydown="onKeydown($event, (row - 1) * size + col - 1)"
+              @contextmenu="openMenu($event, (row - 1) * size + col - 1)"
             >
               <template v-if="!game.locked && !isGiven((row - 1) * size + col - 1)">
                 <polygon
@@ -343,7 +469,7 @@ function tap(cell: number, dir: Dir): void {
                   @pointercancel="leavePress"
                   @pointerenter="enter($event, (row - 1) * size + col - 1, d)"
                   @pointerleave="leave"
-                  @click="tap((row - 1) * size + col - 1, d)"
+                  @click="tap($event, (row - 1) * size + col - 1, d)"
                 />
               </template>
               <g data-focus-ring class="ring" pointer-events="none">
@@ -354,6 +480,34 @@ function tap(cell: number, dir: Dir): void {
           </g>
         </g>
       </svg>
+      <div
+        v-if="menu"
+        ref="menuEl"
+        class="menu"
+        role="menu"
+        aria-label="Place a tile"
+        :style="menuStyle"
+        @keydown="onMenuKeydown"
+        @contextmenu.prevent
+      >
+        <button
+          v-for="item in menuItems"
+          :key="item.tile"
+          type="button"
+          role="menuitem"
+          class="item"
+          :class="{ out: !item.fits }"
+          :aria-label="tileLabel(item.tile)"
+          :aria-disabled="!item.fits || undefined"
+          tabindex="-1"
+          @click="choose(item.tile, item.fits)"
+        >
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <TileArt :tile="item.tile" />
+            <path v-if="!item.fits" data-crossed d="M14 86L86 14" class="cross" />
+          </svg>
+        </button>
+      </div>
     </div>
   </BoardFrame>
 </template>
@@ -451,5 +605,59 @@ function tap(cell: number, dir: Dir): void {
 }
 [data-pressed] .fills {
   opacity: 0.55;
+}
+.menu {
+  position: fixed;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, 44px);
+  gap: 6px;
+  padding: 8px;
+  max-width: calc(100vw - 16px);
+  background: var(--surface-2);
+  border: var(--border-width) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-big);
+}
+.item {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 0 var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.item svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .item:not(.out):hover {
+    background: var(--cell-done-bg);
+  }
+}
+.item:focus-visible {
+  outline: var(--border-width) solid var(--pipe-blue);
+  outline-offset: 2px;
+}
+.item.out {
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.item.out :deep(.tile) {
+  opacity: 0.3;
+}
+.cross {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 9;
+  stroke-linecap: round;
 }
 </style>

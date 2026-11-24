@@ -17,6 +17,23 @@ const freeWall = (p: Parameters<typeof fixedWalls>[0]): [number, 0 | 1 | 2 | 3] 
   throw new Error('no free wall');
 };
 
+describe('cycleWall', () => {
+  it('skips a state that would make a cell a tile outside the set', () => {
+    // Cell 5 with north pipe, south and west none: east none would be a stub, which is not in the set.
+    const g = createGame(smallPuzzle());
+    g.cycleWall(5, 0);
+    g.cycleWall(5, 2);
+    g.cycleWall(5, 2);
+    g.cycleWall(5, 3);
+    g.cycleWall(5, 3);
+    expect(arms(g, 5)).toEqual(['pipe', 'ghost', 'none', 'none']);
+    g.cycleWall(5, 1);
+    expect(arms(g, 5)[1]).toBe('pipe');
+    g.cycleWall(5, 1);
+    expect(arms(g, 5)[1]).toBe('ghost');
+  });
+});
+
 describe('createGame', () => {
   it('starts with the givens set and every other wall ghosted', () => {
     const g = createGame(smallPuzzle());
