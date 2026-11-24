@@ -9,6 +9,7 @@
     "test": "vitest run",
     "bench": "tsx bench/bench.ts",
     "survey": "tsx bench/survey.ts",
+    "difficulty": "tsx bench/difficulty.ts",
     "test:e2e": "playwright test",
     "screenshot": "tsx scripts/screenshot.ts"
   },
