@@ -13,6 +13,7 @@ import TileArt from './TileArt.vue';
 import type { WinView } from '../game/water';
 import { CELL, cellOrigin } from './placement';
 import { wallMark } from './sketch';
+import { placePopup } from './popup';
 import { cancelActiveGestures, swallowNextClick } from './pointerGesture';
 import { turn } from './turn';
 
@@ -241,8 +242,6 @@ const menu = ref<{ cell: number; anchor: DOMRect } | null>(null);
 const menuEl = ref<HTMLElement | null>(null);
 /** Where the menu sits in viewport pixels once it has been measured, so it stays inside the window. */
 const menuPos = ref<{ left: number; top: number } | null>(null);
-const MENU_GAP = 6;
-const MENU_MARGIN = 8;
 /** Every tile in hotbar order, and whether it fits the menu's cell. Follows the board, so an undo while the menu is open stays correct. */
 const menuItems = computed(() => {
   const m = menu.value;
@@ -265,13 +264,7 @@ function placeMenu(): void {
   const el = menuEl.value;
   if (m === null || el === null) return;
   const { width, height } = el.getBoundingClientRect();
-  const vw = document.documentElement.clientWidth;
-  const vh = window.innerHeight;
-  const a = m.anchor;
-  const left = Math.max(MENU_MARGIN, Math.min(a.left + a.width / 2 - width / 2, vw - width - MENU_MARGIN));
-  let top = a.bottom + MENU_GAP;
-  if (top + height > vh - MENU_MARGIN) top = a.top - MENU_GAP - height;
-  menuPos.value = { left, top: Math.max(MENU_MARGIN, Math.min(top, vh - height - MENU_MARGIN)) };
+  menuPos.value = placePopup(m.anchor, { width, height }, { width: document.documentElement.clientWidth, height: window.innerHeight });
 }
 
 async function openMenu(e: MouseEvent, cell: number): Promise<void> {

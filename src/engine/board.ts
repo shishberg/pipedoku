@@ -70,6 +70,18 @@ export function fixedWalls(puzzle: Puzzle): readonly (Wall | null)[] {
   return fixed;
 }
 
+/** True when every pair of neighbouring givens agrees on the wall between them. */
+export function givensAgree(puzzle: Puzzle): boolean {
+  const m = modelOf(puzzle);
+  return puzzle.givens.every((g, cell) =>
+    g === null ||
+    DIRS.every((d) => {
+      const other = puzzle.givens[m.neighbour[cell * 4 + d]!];
+      return other === null || other === undefined || hasArm(g, d) === hasArm(other, opposite(d));
+    }),
+  );
+}
+
 export function initialBoard(puzzle: Puzzle): Walls {
   return fixedWalls(puzzle).map((f) => f ?? 'ghost');
 }

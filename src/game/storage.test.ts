@@ -3,7 +3,8 @@ import { generate } from '../engine/generator';
 import { initialBoard, type Walls } from '../engine/board';
 import { TIERS, TIER_IDS, tierTileSets } from '../engine/tiers';
 import { tilesOfClasses } from '../engine/tiles';
-import { createStore, type Saved } from './storage';
+import { createStore, type Saved, type SavedShared } from './storage';
+import { encodeShare } from './share';
 import { memoryBackend, throwingBackend } from './testing';
 
 const puzzle = generate('easy', 'storage-seed');
@@ -137,5 +138,82 @@ describe('store', () => {
     expect(store.lastTier()).toBe('hard');
     backend.setItem('pipedoku:v1:tier', 'nonsense');
     expect(store.lastTier()).toBeNull();
+  });
+
+  describe('shared slot', () => {
+    const origin = { tier: 'easy' as const, date: '2026-11-10' };
+    const shared = (): SavedShared => ({ puzzle, origin, walls: progress().walls, solved: false });
+    const SHARED_KEY = 'pipedoku:v1:shared';
+
+    it('round-trips one shared game under its own key, saving the start code with the walls', () => {
+      const backend = memoryBackend();
+      const store = createStore(backend);
+      store.saveShared(shared());
+      expect([...backend.data.keys()]).toEqual([SHARED_KEY]);
+      expect(JSON.parse(backend.getItem(SHARED_KEY)!)).toEqual({ code: encodeShare({ puzzle, origin }), walls: progress().walls, solved: false });
+      expect(store.loadShared()).toEqual(shared());
+    });
+
+    it('replaces the slot when another puzzle is saved', () => {
+      const backend = memoryBackend();
+      const store = createStore(backend);
+      store.saveShared(shared());
+      const other = generate('easy', 'storage-other');
+      store.saveShared({ puzzle: other, origin, walls: initialBoard(other), solved: true });
+      expect(backend.data.size).toBe(1);
+      expect(store.loadShared()?.puzzle).toEqual(other);
+      expect(store.loadShared()?.solved).toBe(true);
+    });
+
+    it('is empty when nothing was saved', () => {
+      expect(createStore(memoryBackend()).loadShared()).toBeNull();
+    });
+
+    it.each([
+      ['unparseable JSON', '{nope'],
+      ['a non-object', '42'],
+      ['a missing code', JSON.stringify({ walls: progress().walls, solved: false })],
+      ['a code that does not decode', JSON.stringify({ code: 'nonsense', walls: progress().walls, solved: false })],
+      ['a code with walls in it', JSON.stringify({ code: encodeShare({ puzzle, walls: progress().walls, origin }), walls: progress().walls, solved: false })],
+      ['a missing solved flag', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls })],
+      ['unknown wall states', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls.map(() => 'x'), solved: false })],
+      ['walls of the wrong length', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls.slice(1), solved: false })],
+    ])('discards %s', (_, raw) => {
+      expect(createStore(memoryBackend({ [SHARED_KEY]: raw })).loadShared()).toBeNull();
+    });
+
+    it('loadSharedFor returns the progress only for the same start code, without decoding the slot again', () => {
+      const store = createStore(memoryBackend());
+      store.saveShared(shared());
+      const code = encodeShare({ puzzle, origin });
+      expect(store.loadSharedFor(code, puzzle)).toEqual({ walls: progress().walls, solved: false });
+      const other = generate('easy', 'storage-other');
+      expect(store.loadSharedFor(encodeShare({ puzzle: other, origin }), other)).toBeNull();
+      expect(store.loadSharedFor(encodeShare({ puzzle, origin: { ...origin, date: '2026-11-11' } }), puzzle)).toBeNull();
+      expect(createStore(memoryBackend()).loadSharedFor(code, puzzle)).toBeNull();
+    });
+
+    it('loadSharedFor discards walls that do not fit the puzzle', () => {
+      const code = encodeShare({ puzzle, origin });
+      const raw = JSON.stringify({ code, walls: progress().walls.slice(1), solved: false });
+      expect(createStore(memoryBackend({ [SHARED_KEY]: raw })).loadSharedFor(code, puzzle)).toBeNull();
+    });
+
+    it('is kept by prune, and is not a daily game or the last tier', () => {
+      const backend = memoryBackend();
+      const store = createStore(backend);
+      store.saveShared(shared());
+      store.save('2026-11-15', 'easy', progress());
+      store.prune('2026-11-16');
+      expect([...backend.data.keys()]).toEqual([SHARED_KEY]);
+      expect(store.lastTier()).toBeNull();
+      expect(store.load('2026-11-16', 'easy')).toBeNull();
+    });
+
+    it('runs without saving when storage throws', () => {
+      const store = createStore(throwingBackend());
+      expect(() => store.saveShared(shared())).not.toThrow();
+      expect(store.loadShared()).toBeNull();
+    });
   });
 });

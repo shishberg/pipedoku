@@ -6,6 +6,7 @@ import { createSession } from './session';
 import { generate } from '../engine/generator';
 import { createGame } from './game';
 import { createStore } from './storage';
+import { encodeShare, type ShareOrigin } from './share';
 import { memoryBackend, smallPuzzle, solve, throwingBackend } from './testing';
 
 const store = () => createStore(memoryBackend());
@@ -217,6 +218,192 @@ describe('createSession', () => {
       pending[0]!.resolve(easy);
       await flush();
       expect(() => s.current!.cycleWall(open, 0)).not.toThrow();
+    });
+  });
+
+  describe('shared games', () => {
+    const date = '2026-11-16';
+    const origin: ShareOrigin = { tier: 'easy', date: '2026-11-10' };
+    const puzzle = generate('easy', 'session-shared');
+    const other = generate('easy', 'session-shared-other');
+    const open = puzzle.givens.findIndex((g) => g === null);
+    const startCode = encodeShare({ puzzle, origin });
+    const boardWith = (p: typeof puzzle, cell: number) => {
+      const g = createGame(p);
+      g.cycleWall(cell, 0);
+      return g.board;
+    };
+    const wallsCode = encodeShare({ puzzle, walls: boardWith(puzzle, open), origin });
+    const sessionOn = (backend = memoryBackend(), day: () => string = () => date) => {
+      const { loader, pending } = manualLoader();
+      return { s: createSession(loader, day, createStore(backend)), pending, backend };
+    };
+
+    it('rejects a code that does not decode and stays on the daily game', () => {
+      const { s } = sessionOn();
+      expect(s.openShared('nonsense')).toBe(false);
+      expect(s.shared).toBeNull();
+    });
+
+    it('opens a start link as the current game and reports its origin and start code', () => {
+      const { s } = sessionOn();
+      expect(s.openShared(startCode)).toBe(true);
+      expect(s.shared).toEqual({ origin, code: startCode });
+      expect(s.current?.puzzle).toEqual(puzzle);
+      expect(s.current?.board).toEqual(createGame(puzzle).board);
+      expect(s.origin).toEqual(origin);
+    });
+
+    it('opens a link with walls with those walls on the board and reports the start code', () => {
+      const { s } = sessionOn();
+      expect(s.openShared(wallsCode)).toBe(true);
+      expect(s.shared?.code).toBe(startCode);
+      expect(s.current?.board).toEqual(boardWith(puzzle, open));
+    });
+
+    it('does not load a daily puzzle, change the last tier or count as a solved tier', () => {
+      const backend = memoryBackend();
+      const { s, pending } = sessionOn(backend);
+      s.select('hard');
+      pending[0]!.resolve({ ...smallPuzzle(), tier: 'hard' });
+      s.openShared(startCode);
+      solve(s.current!);
+      expect(s.current?.solved).toBe(true);
+      expect(s.solvedTiers).toEqual([]);
+      expect(createStore(backend).lastTier()).toBe('hard');
+      expect(s.tier).toBe('hard');
+    });
+
+    it('saves progress in the shared slot, not under a daily key', () => {
+      const { s, backend } = sessionOn();
+      s.openShared(startCode);
+      s.current!.cycleWall(open, 0);
+      expect([...backend.data.keys()]).toEqual(['pipedoku:v1:shared']);
+      expect(createStore(backend).loadShared()?.walls).toEqual(boardWith(puzzle, open));
+    });
+
+    it('resumes saved progress when the start link for the same puzzle is opened again', () => {
+      const backend = memoryBackend();
+      sessionOn(backend).s.openShared(startCode);
+      const first = createSession(manualLoader().loader, () => date, createStore(backend));
+      first.openShared(startCode);
+      first.current!.cycleWall(open, 0);
+      const again = createSession(manualLoader().loader, () => date, createStore(backend));
+      expect(again.openShared(startCode)).toBe(true);
+      expect(again.current?.board).toEqual(boardWith(puzzle, open));
+    });
+
+    it('keeps the solved flag when the same puzzle is reopened from its start link', () => {
+      const backend = memoryBackend();
+      const a = sessionOn(backend).s;
+      a.openShared(startCode);
+      solve(a.current!);
+      a.current!.reset();
+      const b = sessionOn(backend).s;
+      b.openShared(startCode);
+      expect(b.current?.solved).toBe(true);
+      expect(b.current?.locked).toBe(false);
+    });
+
+    it('replaces saved progress with the walls of a link that has walls', () => {
+      const backend = memoryBackend();
+      const a = sessionOn(backend).s;
+      a.openShared(startCode);
+      const second = puzzle.givens.findIndex((g, i) => g === null && i !== open);
+      a.current!.cycleWall(second, 2);
+      const b = sessionOn(backend).s;
+      b.openShared(wallsCode);
+      expect(b.current?.board).toEqual(boardWith(puzzle, open));
+      expect(createStore(backend).loadShared()?.walls).toEqual(boardWith(puzzle, open));
+    });
+
+    it('replaces the slot when a different puzzle is opened', () => {
+      const backend = memoryBackend();
+      const a = sessionOn(backend).s;
+      a.openShared(startCode);
+      a.current!.cycleWall(open, 0);
+      a.openShared(encodeShare({ puzzle: other, origin }));
+      expect(a.current?.puzzle).toEqual(other);
+      expect(createStore(backend).loadShared()?.puzzle).toEqual(other);
+      a.openShared(startCode);
+      expect(a.current?.board).toEqual(createGame(puzzle).board);
+    });
+
+    it('gives each opened link a fresh view key, even for the same puzzle', () => {
+      const { s } = sessionOn();
+      const daily = s.viewKey;
+      s.openShared(startCode);
+      const first = s.viewKey;
+      s.openShared(startCode);
+      expect(new Set([daily, first, s.viewKey]).size).toBe(3);
+    });
+
+    it('leaves shared mode when a tier is selected and shows that tier\'s daily game', async () => {
+      const backend = memoryBackend();
+      createStore(backend).save(date, 'easy', { puzzle, walls: createGame(puzzle).board, solved: false });
+      const { s, pending } = sessionOn(backend);
+      s.openShared(encodeShare({ puzzle: other, origin }));
+      s.select('easy');
+      expect(s.shared).toBeNull();
+      expect(s.current?.puzzle).toEqual(puzzle);
+      s.select('hard');
+      expect(s.current).toBeNull();
+      expect(pending).toHaveLength(1);
+      expect(s.viewKey).toBe('hard');
+    });
+
+    it('selecting the tier that is already selected still leaves shared mode', () => {
+      const backend = memoryBackend();
+      createStore(backend).save(date, 'easy', { puzzle, walls: createGame(puzzle).board, solved: false });
+      const { s } = sessionOn(backend);
+      s.select('easy');
+      s.openShared(encodeShare({ puzzle: other, origin }));
+      s.select('easy');
+      expect(s.shared).toBeNull();
+      expect(s.current?.puzzle).toEqual(puzzle);
+    });
+
+    it('keeps the shared slot when saves from other days are pruned', () => {
+      const backend = memoryBackend();
+      let day = date;
+      const { s } = sessionOn(backend, () => day);
+      s.openShared(startCode);
+      day = '2026-11-17';
+      s.refresh();
+      expect(createStore(backend).loadShared()?.puzzle).toEqual(puzzle);
+      expect(createSession(manualLoader().loader, () => day, createStore(backend)).openShared(startCode)).toBe(true);
+    });
+
+    it('stays in shared mode when the day changes, and resets the daily games', async () => {
+      const backend = memoryBackend();
+      let day = date;
+      const { s, pending } = sessionOn(backend, () => day);
+      s.select('easy');
+      pending[0]!.resolve(puzzle);
+      await flush();
+      s.openShared(startCode);
+      s.current!.cycleWall(open, 0);
+      day = '2026-11-17';
+      s.refresh();
+      expect(s.shared).not.toBeNull();
+      expect(s.current?.board).toEqual(boardWith(puzzle, open));
+      s.select('easy');
+      expect(pending[1]).toMatchObject({ tier: 'easy', date: '2026-11-17' });
+    });
+
+    it('reports the date of the daily game as its origin', async () => {
+      const { s, pending } = sessionOn();
+      s.select('hard');
+      expect(s.origin).toEqual({ tier: 'hard', date });
+      pending[0]!.resolve({ ...smallPuzzle(), tier: 'hard' });
+      await flush();
+      expect(s.origin).toEqual({ tier: 'hard', date });
+    });
+
+    it('does not restore the shared game on its own at start', () => {
+      const backend = memoryBackend();
+      sessionOn(backend).s.openShared(startCode);
+      expect(sessionOn(backend).s.shared).toBeNull();
     });
   });
 });
