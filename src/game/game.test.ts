@@ -93,6 +93,26 @@ describe('createGame', () => {
     expect(g.canPlace(1, 9)).toBe(true);
   });
 
+  it('refuses a placement that would change a finished neighbour, and allows one that agrees', () => {
+    const g = createGame(smallPuzzle());
+    g.placeTile(5, 6); // east pipe, south pipe
+    const before = g.board;
+    expect(g.canPlace(6, 3)).toBe(false); // no west arm
+    g.placeTile(6, 3);
+    expect(g.board).toBe(before);
+    expect(g.canPlace(6, 12)).toBe(true);
+    g.placeTile(6, 12);
+    expect(arms(g, 5)).toEqual(['none', 'pipe', 'pipe', 'none']);
+    expect(arms(g, 6)[3]).toBe('pipe');
+  });
+
+  it('replaces the cell own tile when no finished neighbour is affected', () => {
+    const g = createGame(smallPuzzle());
+    g.placeTile(5, 6);
+    g.placeTile(5, 12);
+    expect(arms(g, 5)).toEqual(['none', 'none', 'pipe', 'pipe']);
+  });
+
   it('accepts a placement that agrees with a neighbouring given', () => {
     const g = createGame(smallPuzzle());
     g.placeTile(1, 9);

@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/generator';
-import { canPlace, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall, type Walls } from '../engine/board';
+import { canPlaceOn, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall, type Walls } from '../engine/board';
 import { validate, type Validation } from '../engine/validate';
 import { DIRS, hasArm, type Dir, type Tile } from '../engine/tiles';
 
@@ -18,9 +18,9 @@ export function cycleWall(puzzle: Puzzle, board: Walls, cell: number, dir: Dir):
   return withWalls(board, [[i, nextWall(puzzle, board, cell, dir)]]);
 }
 
-/** Sets all four walls of `cell` to `tile`, or changes nothing when `canPlace` says no. */
+/** Sets all four walls of `cell` to `tile`, or changes nothing when `canPlaceOn` says no. */
 export function placeTile(puzzle: Puzzle, board: Walls, cell: number, tile: Tile): Walls {
-  if (!canPlace(puzzle, cell, tile)) return board;
+  if (!canPlaceOn(puzzle, board, cell, tile)) return board;
   const m = modelOf(puzzle);
   return withWalls(board, DIRS.map((d) => [wallIndex(m, cell, d), hasArm(tile, d) ? 'pipe' : 'none'] as const));
 }
@@ -137,7 +137,7 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
       return locked.value;
     },
     cycleWall: (cell, dir) => edit(cell, (b) => cycleWall(puzzle, b, cell, dir)),
-    canPlace: (cell, tile) => canPlace(puzzle, cell, tile),
+    canPlace: (cell, tile) => canPlaceOn(puzzle, board.value, cell, tile),
     placeTile: (cell, tile) => edit(cell, (b) => placeTile(puzzle, b, cell, tile)),
     clearCell: (cell) => edit(cell, (b) => clearCell(puzzle, b, cell)),
     reset() {

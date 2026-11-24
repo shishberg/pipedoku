@@ -279,7 +279,7 @@ describe('createSession', () => {
       s.openShared(startCode);
       s.current!.cycleWall(open, 0);
       expect([...backend.data.keys()]).toEqual(['pipedoku:v1:shared']);
-      expect(createStore(backend).loadShared()?.walls).toEqual(boardWith(puzzle, open));
+      expect(createStore(backend).loadSharedFor(startCode, puzzle)?.walls).toEqual(boardWith(puzzle, open));
     });
 
     it('resumes saved progress when the start link for the same puzzle is opened again', () => {
@@ -314,7 +314,7 @@ describe('createSession', () => {
       const b = sessionOn(backend).s;
       b.openShared(wallsCode);
       expect(b.current?.board).toEqual(boardWith(puzzle, open));
-      expect(createStore(backend).loadShared()?.walls).toEqual(boardWith(puzzle, open));
+      expect(createStore(backend).loadSharedFor(startCode, puzzle)?.walls).toEqual(boardWith(puzzle, open));
     });
 
     it('replaces the slot when a different puzzle is opened', () => {
@@ -324,7 +324,7 @@ describe('createSession', () => {
       a.current!.cycleWall(open, 0);
       a.openShared(encodeShare({ puzzle: other, origin }));
       expect(a.current?.puzzle).toEqual(other);
-      expect(createStore(backend).loadShared()?.puzzle).toEqual(other);
+      expect(createStore(backend).loadSharedFor(encodeShare({ puzzle: other, origin }), other)).not.toBeNull();
       a.openShared(startCode);
       expect(a.current?.board).toEqual(createGame(puzzle).board);
     });
@@ -370,7 +370,7 @@ describe('createSession', () => {
       s.openShared(startCode);
       day = '2026-11-17';
       s.refresh();
-      expect(createStore(backend).loadShared()?.puzzle).toEqual(puzzle);
+      expect(createStore(backend).loadSharedFor(startCode, puzzle)).not.toBeNull();
       expect(createSession(manualLoader().loader, () => day, createStore(backend)).openShared(startCode)).toBe(true);
     });
 

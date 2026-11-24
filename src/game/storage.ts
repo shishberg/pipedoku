@@ -2,7 +2,7 @@ import type { Puzzle } from '../engine/generator';
 import { TIERS, TIER_IDS, tierTileSets, type TierId } from '../engine/tiers';
 import { givensAgree, isWall, type Walls } from '../engine/board';
 import { validate } from '../engine/validate';
-import { decodeShare, encodeShare, type ShareOrigin } from './share';
+import { encodeShare, type ShareOrigin } from './share';
 
 export interface Saved {
   puzzle: Puzzle;
@@ -33,8 +33,6 @@ export interface Store {
   save(date: string, tier: TierId, saved: Saved): void;
   /** Removes every saved game that is not for `date`. */
   prune(date: string): void;
-  /** The saved shared game, or null when there is none or it cannot be trusted. */
-  loadShared(): SavedShared | null;
   /** The saved walls and solved flag when the slot's start code is `code`, the code of `puzzle`. Skips decoding the slot, since the caller already has the puzzle. */
   loadSharedFor(code: string, puzzle: Puzzle): { walls: Walls; solved: boolean } | null;
   /** Replaces the shared slot. */
@@ -75,16 +73,6 @@ function parseSaved(raw: string, tier: TierId): Saved | null {
   return { puzzle, walls: data.walls, solved: data.solved };
 }
 
-/** The slot holds the start code (so it is checked like any link), the walls and the solved flag. */
-function parseSavedShared(raw: string): SavedShared | null {
-  const data: unknown = JSON.parse(raw);
-  if (!isObject(data) || typeof data.code !== 'string' || typeof data.solved !== 'boolean') return null;
-  if (!Array.isArray(data.walls) || !data.walls.every(isWall)) return null;
-  const start = decodeShare(data.code);
-  if (start === null || start.walls !== null || !validate(start.puzzle, data.walls).compatible) return null;
-  return { puzzle: start.puzzle, origin: start.origin, walls: data.walls, solved: data.solved };
-}
-
 /** Every read and write is guarded: a missing or throwing backend makes the game run without saving. */
 export function createStore(backend: Backend | null): Store {
   const guard = <T>(fallback: T, f: (b: Backend) => T): T => {
@@ -116,16 +104,6 @@ export function createStore(backend: Backend | null): Store {
           if (k !== null && k.startsWith(PREFIX) && k !== TIER_KEY && k !== SHARED_KEY && !k.startsWith(keep)) stale.push(k);
         }
         for (const k of stale) b.removeItem(k);
-      }),
-    loadShared: () =>
-      guard(null, (b) => {
-        const raw = b.getItem(SHARED_KEY);
-        if (raw === null) return null;
-        try {
-          return parseSavedShared(raw);
-        } catch {
-          return null;
-        }
       }),
     loadSharedFor: (code, puzzle) =>
       guard(null, (b) => {

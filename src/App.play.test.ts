@@ -290,6 +290,76 @@ describe('pointer drags', () => {
     expect(armsOf(wrapper, blocked.cell).filter((a) => a === 'ghost').length).toBeGreaterThan(0);
   });
 
+  describe('a slot drag released off the board', () => {
+    const drag = async (wrapper: VueWrapper, i: number, over: Element | null, end = 'pointerup') => {
+      document.elementFromPoint = () => over;
+      slot(wrapper, i).element.dispatchEvent(pointer('pointerdown', 100, 400, 'mouse'));
+      window.dispatchEvent(pointer('pointermove', 100, 300, 'mouse'));
+      window.dispatchEvent(pointer(end, 100, 300, 'mouse'));
+      await flushPromises();
+    };
+    const pressed = (wrapper: VueWrapper, i: number) => slot(wrapper, i).attributes('aria-pressed');
+
+    it('selects the slot when released on the page', async () => {
+      const { wrapper } = await start();
+      await drag(wrapper, 1, document.body);
+      expect(pressed(wrapper, 1)).toBe('true');
+    });
+
+    it('selects the slot when released back on the hotbar', async () => {
+      const { wrapper } = await start();
+      await drag(wrapper, 2, slot(wrapper, 0).element);
+      expect(pressed(wrapper, 2)).toBe('true');
+    });
+
+    it('keeps an already selected slot selected', async () => {
+      const { wrapper } = await start();
+      await slot(wrapper, 1).trigger('click');
+      await drag(wrapper, 1, document.body);
+      expect(pressed(wrapper, 1)).toBe('true');
+    });
+
+    it('does not select the slot when the gesture is cancelled', async () => {
+      const { wrapper } = await start();
+      await drag(wrapper, 1, document.body, 'pointercancel');
+      expect(pressed(wrapper, 1)).toBe('false');
+    });
+
+    it('places the tile, and does not select the slot, when released on a cell', async () => {
+      const { wrapper } = await start();
+      await drag(wrapper, 1, wrapper.find(`[data-gridcell="${frees[0]}"]`).element);
+      expect(wrapper.find(`[data-art] [data-cell="${frees[0]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[1]));
+      expect(pressed(wrapper, 1)).toBe('false');
+    });
+  });
+
+  it('shows a drop that would change a finished neighbour as blocked, and leaves the board unchanged on release', async () => {
+    const { wrapper } = await start();
+    const pair = frees.flatMap((a) => [1, 2].map((d) => ({ a, b: model.neighbour[a * 4 + d]!, d }))).find(({ b }) => frees.includes(b))!;
+    const east = pair.d === 1;
+    const aTile = tiles.findIndex((t) => (east ? (t & 2) !== 0 : (t & 4) !== 0));
+    const bBad = tiles.findIndex((t) => (east ? (t & 8) === 0 : (t & 1) === 0));
+    // Both tiles are allowed on the start board, so only the finished-neighbour rule can block the second drop.
+    expect(canPlace(puzzle, pair.a, tiles[aTile]!)).toBe(true);
+    expect(canPlace(puzzle, pair.b, tiles[bBad]!)).toBe(true);
+    stubElementFromPoint(wrapper, pair.a);
+    slot(wrapper, aTile).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    window.dispatchEvent(pointer('pointerup', 100, 300));
+    await flushPromises();
+    const art = () => wrapper.find(`[data-art] [data-cell="${pair.a}"]`);
+    const before = armsOf(wrapper, pair.a);
+    stubElementFromPoint(wrapper, pair.b);
+    slot(wrapper, bBad).element.dispatchEvent(pointer('pointerdown', 100, 400));
+    window.dispatchEvent(pointer('pointermove', 100, 300));
+    await flushPromises();
+    expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
+    window.dispatchEvent(pointer('pointerup', 100, 300));
+    await flushPromises();
+    expect(armsOf(wrapper, pair.a)).toEqual(before);
+    expect(art().attributes('data-view')).toBe('tile');
+  });
+
   it('does not start a drag from an untouched open cell whose only set walls are fixed by a given', async () => {
     const { wrapper } = await start();
     const cell = open.find((c) => !frees.includes(c))!;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, cellArms, finishedTile, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall } from './board';
+import { canPlace, canPlaceOn, cellArms, finishedTile, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall } from './board';
 import type { Puzzle } from './generator';
 
 /** 4x4, the four elbows, cell 0 is a given N+E elbow. */
@@ -59,6 +59,61 @@ describe('canPlace', () => {
 
   it('allows anything away from the givens', () => {
     for (const t of puzzle.tiles) expect(canPlace(puzzle, 10, t)).toBe(true);
+  });
+});
+
+describe('canPlaceOn', () => {
+  /** The board with `tile` set on all four walls of `cell`, whatever was there. */
+  const withTile = (board: readonly Wall[], cell: number, tile: number): Wall[] => {
+    const b = [...board];
+    for (const d of [0, 1, 2, 3] as const) b[wallIndex(m, cell, d)] = tile & (1 << d) ? 'pipe' : 'none';
+    return b;
+  };
+  const start = initialBoard(puzzle);
+
+  it('keeps the given rules', () => {
+    expect(canPlaceOn(puzzle, start, 0, 3)).toBe(false);
+    expect(canPlaceOn(puzzle, start, 1, 6)).toBe(false);
+    expect(canPlaceOn(puzzle, start, 1, 9)).toBe(true);
+  });
+
+  it('allows a tile on an empty board and next to unfinished cells', () => {
+    expect(canPlaceOn(puzzle, start, 10, 6)).toBe(true);
+    // Cell 11 has only its west wall decided, so it is unfinished and may change.
+    expect(canPlaceOn(puzzle, withTile(start, 10, 6), 11, 12)).toBe(true);
+  });
+
+  it('refuses a tile that would change a wall of a finished neighbour, on each side', () => {
+    const board = withTile(start, 10, 6); // E+S elbow: north none, east pipe, south pipe, west none
+    expect(canPlaceOn(puzzle, board, 6, 12)).toBe(false); // above: a south pipe would replace 10's north none
+    expect(canPlaceOn(puzzle, board, 6, 9)).toBe(true);
+    expect(canPlaceOn(puzzle, board, 14, 6)).toBe(false); // below: no north arm would replace 10's south pipe
+    expect(canPlaceOn(puzzle, board, 14, 9)).toBe(true);
+    expect(canPlaceOn(puzzle, board, 9, 6)).toBe(false); // west: an east arm would replace 10's west none
+    expect(canPlaceOn(puzzle, board, 9, 12)).toBe(true);
+    expect(canPlaceOn(puzzle, board, 11, 3)).toBe(false); // east: no west arm would replace 10's east pipe
+    expect(canPlaceOn(puzzle, board, 11, 12)).toBe(true);
+  });
+
+  it('refuses across the wrap', () => {
+    const east = withTile(start, 7, 12); // S+W elbow at the east edge: its east wall is none
+    expect(canPlaceOn(puzzle, east, 4, 12)).toBe(false); // 4's west arm would replace it
+    expect(canPlaceOn(puzzle, east, 4, 6)).toBe(true);
+    const bottom = withTile(start, 13, 6); // its south wall is a pipe, and is cell 1's north wall
+    expect(canPlaceOn(puzzle, bottom, 1, 12)).toBe(false);
+    expect(canPlaceOn(puzzle, bottom, 1, 9)).toBe(true);
+  });
+
+  it('allows replacing the cell own tile when no finished neighbour is affected', () => {
+    const board = withTile(start, 10, 6);
+    expect(canPlaceOn(puzzle, board, 10, 6)).toBe(true);
+    expect(canPlaceOn(puzzle, board, 10, 12)).toBe(true);
+  });
+
+  it('refuses replacing the cell own tile when a finished neighbour shares a changing wall', () => {
+    const board = withTile(withTile(start, 10, 6), 11, 12); // 11 is finished and shares a pipe with 10
+    expect(canPlaceOn(puzzle, board, 10, 12)).toBe(false); // 12 has no east arm, so the shared wall would change
+    expect(canPlaceOn(puzzle, board, 10, 3)).toBe(true); // keeps the shared east pipe
   });
 });
 

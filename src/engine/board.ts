@@ -133,3 +133,17 @@ export function canPlace(puzzle: Puzzle, cell: number, tile: Tile): boolean {
     return f === null || f === undefined || f === (hasArm(tile, d) ? 'pipe' : 'none');
   });
 }
+
+/**
+ * True when `tile` can go in `cell` on `board`: `canPlace` allows it, and no wall it would change is shared with a finished
+ * neighbour (one with all four walls decided). A wall that already holds the value the tile wants does not change.
+ * Walls shared with unfinished neighbours, or still ghosted, may change.
+ */
+export function canPlaceOn(puzzle: Puzzle, board: Walls, cell: number, tile: Tile): boolean {
+  if (!canPlace(puzzle, cell, tile)) return false;
+  const m = modelOf(puzzle);
+  return DIRS.every((d) => {
+    if (board[wallIndex(m, cell, d)] === (hasArm(tile, d) ? 'pipe' : 'none')) return true;
+    return finishedTile(m, board, m.neighbour[cell * 4 + d]!) === null;
+  });
+}

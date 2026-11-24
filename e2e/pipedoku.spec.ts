@@ -27,7 +27,7 @@ test.describe('desktop', () => {
     await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
   });
 
-  test('dropping on a given or off the board does nothing', async ({ page }) => {
+  test('dropping on a given does nothing, and releasing a slot drag off the board selects the slot', async ({ page }) => {
     const puzzle = await savedPuzzle(page);
     const given = puzzle.givens.findIndex((g) => g !== null);
     const before = await cell(page, given).innerHTML();
@@ -37,6 +37,7 @@ test.describe('desktop', () => {
     expect(await cell(page, given).innerHTML()).toBe(before);
     await mouseDrag(page, await centre(slot(page, 0)), { x: 5, y: 5 });
     await expect(page.locator('[data-art] g[data-view="tile"]')).toHaveCount(finished);
+    await expect(slot(page, 0)).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('dropping a tile that conflicts with a given shows a blocked target and leaves the board unchanged', async ({ page }) => {
@@ -56,6 +57,44 @@ test.describe('desktop', () => {
     await page.mouse.up();
     await expect(page.locator('[data-drop-target]')).toHaveCount(0);
     expect(await cells()).toEqual(before);
+  });
+
+  test('a tile that would change a finished neighbour shows a blocked target, and a drop or tap leaves that neighbour alone', async ({ page }) => {
+    const puzzle = await savedPuzzle(page);
+    const order = await hotbarOrder(page);
+    const found = openCells(puzzle)
+      .flatMap((a) => ([1, 2] as const).map((dir) => ({ a, dir, b: neighbourOf(puzzle, a, dir) })))
+      .flatMap(({ a, dir, b }) =>
+        order.flatMap((tA, iA) =>
+          order.map((tB, iB) => ({ a, b, tA, iA, tB, iB, dir })).filter((x) => (tA & (1 << dir)) !== 0 && (x.tB & (1 << ((dir + 2) & 3))) === 0),
+        ),
+      )
+      .find((x) => openCells(puzzle).includes(x.b) && fitsAtStart(puzzle, x.a, x.tA) && fitsAtStart(puzzle, x.b, x.tB));
+    if (found === undefined) throw new Error('no pair of neighbouring cells with conflicting tiles');
+    await mouseDrag(page, await centre(slot(page, found.iA)), await cellPoint(page, found.a));
+    await expect(cell(page, found.a).locator('[data-tile]')).toHaveAttribute('data-tile', String(found.tA));
+    const from = await centre(slot(page, found.iB));
+    const to = await cellPoint(page, found.b);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await expect(page.locator('[data-drop-target]')).toHaveAttribute('data-blocked', 'true');
+    await page.mouse.up();
+    await expect(cell(page, found.a).locator('[data-tile]')).toHaveAttribute('data-tile', String(found.tA));
+    await slot(page, found.iB).click();
+    await hit(page, found.b).click();
+    await expect(cell(page, found.a).locator('[data-tile]')).toHaveAttribute('data-tile', String(found.tA));
+  });
+
+  test('a slot drag released off the board selects the slot, and stays selected when dragged again', async ({ page }) => {
+    await savedPuzzle(page);
+    await mouseDrag(page, await centre(slot(page, 1)), { x: 5, y: 5 });
+    await expect(slot(page, 1)).toHaveAttribute('aria-pressed', 'true');
+    const from = await centre(slot(page, 2));
+    await mouseDrag(page, from, { x: from.x + 4, y: from.y - 12 });
+    await expect(slot(page, 2)).toHaveAttribute('aria-pressed', 'true');
+    await mouseDrag(page, await centre(slot(page, 2)), { x: 5, y: 5 });
+    await expect(slot(page, 2)).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('tapping a slot then cells stamps tiles, and tapping the slot again goes back to cycling walls', async ({ page }) => {
@@ -692,12 +731,17 @@ test.describe('touch', () => {
 
   test('tap-to-place works with a finger', async ({ page }) => {
     await page.goto('/');
-    const [a, b] = await cellsFor(page, await savedPuzzle(page), 4);
+    const puzzle = await savedPuzzle(page);
+    const fits = await cellsFor(page, puzzle, 4);
+    const a = fits[0]!;
+    // Neighbours would be blocked if either is finished, so the second cell must not touch the first.
+    const b = fits.find((c) => c !== a && ![0, 1, 2, 3].some((d) => neighbourOf(puzzle, a, d) === c));
+    if (b === undefined) throw new Error('slot 4 fits no two cells that are not neighbours');
     await slot(page, 4).tap();
-    await hit(page, a!).tap();
-    await hit(page, b!).tap();
-    await expect(cell(page, a!)).toHaveAttribute('data-view', 'tile');
-    await expect(cell(page, b!)).toHaveAttribute('data-view', 'tile');
+    await hit(page, a).tap();
+    await hit(page, b).tap();
+    await expect(cell(page, a)).toHaveAttribute('data-view', 'tile');
+    await expect(cell(page, b)).toHaveAttribute('data-view', 'tile');
   });
 
   test('only draggable things opt out of browser panning, so a swipe on the board strip still scrolls the page', async ({ page }) => {

@@ -151,7 +151,7 @@ describe('store', () => {
       store.saveShared(shared());
       expect([...backend.data.keys()]).toEqual([SHARED_KEY]);
       expect(JSON.parse(backend.getItem(SHARED_KEY)!)).toEqual({ code: encodeShare({ puzzle, origin }), walls: progress().walls, solved: false });
-      expect(store.loadShared()).toEqual(shared());
+      expect(store.loadSharedFor(encodeShare({ puzzle, origin }), puzzle)).toEqual({ walls: progress().walls, solved: false });
     });
 
     it('replaces the slot when another puzzle is saved', () => {
@@ -161,25 +161,17 @@ describe('store', () => {
       const other = generate('easy', 'storage-other');
       store.saveShared({ puzzle: other, origin, walls: initialBoard(other), solved: true });
       expect(backend.data.size).toBe(1);
-      expect(store.loadShared()?.puzzle).toEqual(other);
-      expect(store.loadShared()?.solved).toBe(true);
-    });
-
-    it('is empty when nothing was saved', () => {
-      expect(createStore(memoryBackend()).loadShared()).toBeNull();
+      expect(store.loadSharedFor(encodeShare({ puzzle: other, origin }), other)?.solved).toBe(true);
+      expect(store.loadSharedFor(encodeShare({ puzzle, origin }), puzzle)).toBeNull();
     });
 
     it.each([
       ['unparseable JSON', '{nope'],
       ['a non-object', '42'],
-      ['a missing code', JSON.stringify({ walls: progress().walls, solved: false })],
-      ['a code that does not decode', JSON.stringify({ code: 'nonsense', walls: progress().walls, solved: false })],
-      ['a code with walls in it', JSON.stringify({ code: encodeShare({ puzzle, walls: progress().walls, origin }), walls: progress().walls, solved: false })],
       ['a missing solved flag', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls })],
       ['unknown wall states', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls.map(() => 'x'), solved: false })],
-      ['walls of the wrong length', JSON.stringify({ code: encodeShare({ puzzle, origin }), walls: progress().walls.slice(1), solved: false })],
-    ])('discards %s', (_, raw) => {
-      expect(createStore(memoryBackend({ [SHARED_KEY]: raw })).loadShared()).toBeNull();
+    ])('loadSharedFor discards %s', (_, raw) => {
+      expect(createStore(memoryBackend({ [SHARED_KEY]: raw })).loadSharedFor(encodeShare({ puzzle, origin }), puzzle)).toBeNull();
     });
 
     it('loadSharedFor returns the progress only for the same start code, without decoding the slot again', () => {
@@ -213,7 +205,7 @@ describe('store', () => {
     it('runs without saving when storage throws', () => {
       const store = createStore(throwingBackend());
       expect(() => store.saveShared(shared())).not.toThrow();
-      expect(store.loadShared()).toBeNull();
+      expect(store.loadSharedFor(encodeShare({ puzzle, origin }), puzzle)).toBeNull();
     });
   });
 });

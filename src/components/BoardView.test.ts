@@ -340,6 +340,35 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
   });
 
+  describe('beside a finished tile', () => {
+    // Cell 5 is E+S, so cell 6 must keep its west arm. Tile 3 (N+E) has none and would change cell 5.
+    it('marks the drop under the mouse as blocked when it would change the finished neighbour, and taps do nothing', async () => {
+      const { game, wrapper } = setup();
+      await place(wrapper, 5, 6);
+      await wrapper.setProps({ armed: 3 });
+      await hit(wrapper, 6, 0).trigger('pointerenter', { pointerType: 'mouse' });
+      expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
+      const before = game.board;
+      await hit(wrapper, 6, 0).trigger('click');
+      expect(game.board).toBe(before);
+      await wrapper.setProps({ armed: 12 });
+      expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
+      await hit(wrapper, 6, 0).trigger('click');
+      expect(cellEl(wrapper, 6).attributes('data-view')).toBe('tile');
+    });
+
+    it('ignores a digit key that would change the finished neighbour', async () => {
+      const { game, wrapper } = setup();
+      await place(wrapper, 5, 6);
+      const tiles = wrapper.props('tiles') as number[];
+      const before = game.board;
+      await wrapper.find('[data-gridcell="6"]').trigger('keydown', { key: String((tiles.indexOf(3) + 1) % 10) });
+      expect(game.board).toBe(before);
+      await wrapper.find('[data-gridcell="6"]').trigger('keydown', { key: String((tiles.indexOf(12) + 1) % 10) });
+      expect(game.board).not.toBe(before);
+    });
+  });
+
   it('gives a cell unchanged walls the same arms array after another wall changes', async () => {
     const { wrapper } = setup();
     const armsOf = (i: number) => wrapper.findAllComponents(CellView)[i]!.props('arms');

@@ -104,12 +104,16 @@ export function usePlacement(game: Game) {
     /** Tap on a slot: select it, or deselect it when it was already selected. */
     toggle: (i: number): void => void (selected.value = selected.value === i ? null : i),
     deselect: (): void => void (selected.value = null),
-    /** Pointer down on a slot: dragging it onto a cell places that tile there, unless a given blocks it. */
+    /**
+     * Pointer down on a slot: dragging it onto a cell places that tile there, unless the rules refuse it.
+     * A drag released anywhere else selects the slot, as a tap would, because the pointer may drift past the drag threshold during a tap.
+     */
     pressSlot(e: PointerEvent, i: number): void {
       const tile = tiles[i];
       if (tile === undefined || game.locked) return;
       track(e, tile, null, true, true, (cell) => {
         if (cell !== null) game.placeTile(cell, tile);
+        else selected.value = i;
       });
     },
     /** Pointer down on a board cell: dragging an open cell off the board clears it. */
