@@ -1,9 +1,7 @@
-import { givensAgree, isWall, type Wall, type Walls } from '../engine/board';
+import { fixedWalls, givensAgree, type Wall, type Walls } from '../engine/board';
 import type { Puzzle } from '../engine/generator';
-import { SOLVE_BUDGET, solve } from '../engine/solver';
 import { TIER_IDS, type TierId } from '../engine/tiers';
 import type { Tile } from '../engine/tiles';
-import { validate } from '../engine/validate';
 
 /**
  * Share codes encode a whole puzzle, not a seed, so a link keeps working after the generator or the tier definitions change.
@@ -37,8 +35,9 @@ export interface Shared {
 }
 
 const VERSION = 1;
-const MIN_SIZE = 4;
-const MAX_SIZE = 12;
+/** The grid sizes a puzzle may have, here and in a saved game. */
+export const MIN_SIZE = 4;
+export const MAX_SIZE = 12;
 const HAS_WALLS = 0x80;
 const HEADER = 7;
 const EPOCH_MS = 0;
@@ -122,7 +121,12 @@ export function encodeShare(input: { puzzle: Puzzle; walls?: Walls | null; origi
   return toBase64Url(bytes);
 }
 
-/** The puzzle and walls a code stands for, or null unless the code is well formed and the puzzle has exactly one solution. */
+/**
+ * The puzzle and walls a code stands for, or null when the code cannot be drawn: it is not well formed or canonical, its size or
+ * length is wrong, its tile set does not have `size` tiles (the engine model needs that), or two neighbouring givens disagree on a wall.
+ * Nothing else is checked: the puzzle may have no solution or many, and a wall that a given fixes takes the given's value.
+ * The decoded puzzle has no `solution`.
+ */
 export function decodeShare(code: string): Shared | null {
   const bytes = fromBase64Url(code);
   if (bytes === null || bytes.length < HEADER) return null;
@@ -162,12 +166,8 @@ export function decodeShare(code: string): Shared | null {
   }
 
   const origin: ShareOrigin = { tier, date: dateString((daysHigh << 8) | daysLow) };
-  const spec = { size, tiles };
-  const draft: Puzzle = { tier, size, tiles, givens, solution: [] };
-  if (!givensAgree(draft)) return null;
-  const solution = solve(spec, givens, SOLVE_BUDGET);
-  if (solution === null) return null;
-  const puzzle: Puzzle = { ...draft, solution };
+  const puzzle: Puzzle = { tier, size, tiles, givens };
+  if (!givensAgree(puzzle)) return null;
 
   let walls: Walls | null = null;
   if (hasWalls) {
@@ -183,12 +183,12 @@ export function decodeShare(code: string): Shared | null {
       for (const d of digits) decoded.push(WALL_STATES[d]!);
     }
     walls = decoded.slice(0, cells * 2);
-    if (!walls.every(isWall) || !validate(puzzle, walls).compatible) return null;
   }
 
-  const shared: Shared = { puzzle, walls, origin };
-  // Padding bits must be zero, so one puzzle has one code.
-  return encodeShare(shared) === code ? shared : null;
+  // Padding bits must be zero, so one puzzle has one code. This compares the walls as encoded, before givens overrule them.
+  if (encodeShare({ puzzle, walls, origin }) !== code) return null;
+  const fixed = fixedWalls(puzzle);
+  return { puzzle, walls: walls && walls.map((w, i) => fixed[i] ?? w), origin };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

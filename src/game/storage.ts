@@ -4,7 +4,7 @@ import { getModel } from '../engine/model';
 import { DIRS, hasArm, opposite, rotate, type Tile } from '../engine/tiles';
 import { givensAgree, isWall, type Walls } from '../engine/board';
 import { validate } from '../engine/validate';
-import { encodeShare, type ShareOrigin } from './share';
+import { encodeShare, MAX_SIZE, MIN_SIZE, type ShareOrigin } from './share';
 
 export interface Saved {
   puzzle: Puzzle;
@@ -51,9 +51,6 @@ const gameKey = (date: string, tier: TierId): string => `${PREFIX}${date}:${tier
 const isTier = (v: unknown): v is TierId => TIER_IDS.includes(v as TierId);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isTile = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 16;
-
-const MIN_SIZE = 4;
-const MAX_SIZE = 12;
 
 /** True when `tiles` is a sorted list of distinct tiles that contains every rotation of each of its tiles. */
 const isTileSet = (tiles: readonly number[]): boolean =>

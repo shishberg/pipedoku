@@ -10,7 +10,6 @@ const puzzle: Puzzle = {
   size: 4,
   tiles: [3, 6, 9, 12],
   givens: Array.from({ length: 16 }, (_, i) => (i === 0 ? 3 : null)),
-  solution: [],
 };
 const m = modelOf(puzzle);
 const start = initialBoard(puzzle);

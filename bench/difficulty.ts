@@ -25,7 +25,7 @@ const WEIGHT: Partial<Record<RuleId, number>> = { agree: 10, subset: 25, probe: 
 const SETS_8 = TIERS.easy.sets;
 const SETS_9 = TIERS.hard.sets;
 const SETS_10 = TIERS.expert.sets;
-// The four tiers, then specs that are not tiers: the old Medium and Hard, and 10x10 with the probe rule, which no tier uses now.
+// The four tiers, then variants of them: a different givens floor, fewer rules, one more rule, and 10x10 with the probe rule, which no tier uses now.
 const CANDIDATES: Record<string, TierSpec> = {
   ...TIERS,
   'easy 8x8, min 0': { ...TIERS.easy, minGivens: 0 },

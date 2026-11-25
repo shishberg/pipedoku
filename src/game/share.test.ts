@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { initialBoard, wallIndex, modelOf, type Walls } from '../engine/board';
 import { generate, type Puzzle } from '../engine/generator';
 import { createRng } from '../engine/rng';
+import { tilesOfClasses } from '../engine/tiles';
 import { TIER_IDS } from '../engine/tiers';
 import { createGame } from './game';
 import { codeFromHash, decodeShare, encodeShare, formatShareDate, shareUrl, type ShareOrigin } from './share';
-import { solve } from './testing';
+import { solve, withoutSolution } from './testing';
 
 const origin: ShareOrigin = { tier: 'hard', date: '2026-11-21' };
 const puzzle = generate('hard', 'share-seed');
@@ -29,13 +30,13 @@ function playedWalls(p: Puzzle): Walls {
 describe('encodeShare and decodeShare', () => {
   it('round-trips a starting puzzle', () => {
     const decoded = decodeShare(encodeShare({ puzzle, origin }))!;
-    expect(decoded).toEqual({ puzzle, walls: null, origin });
+    expect(decoded).toEqual({ puzzle: withoutSolution(puzzle), walls: null, origin });
   });
 
   it('round-trips a puzzle with the player walls', () => {
     const walls = playedWalls(puzzle);
     expect(walls).not.toEqual(initialBoard(puzzle));
-    expect(decodeShare(encodeShare({ puzzle, walls, origin }))).toEqual({ puzzle, walls, origin });
+    expect(decodeShare(encodeShare({ puzzle, walls, origin }))).toEqual({ puzzle: withoutSolution(puzzle), walls, origin });
   });
 
   it('round-trips a solved board', () => {
@@ -48,14 +49,14 @@ describe('encodeShare and decodeShare', () => {
   it.each(TIER_IDS)('round-trips a %s puzzle, starting and with walls', (tier) => {
     const p = generate(tier, `share-${tier}`);
     const o: ShareOrigin = { tier, date: '2027-02-28' };
-    expect(decodeShare(encodeShare({ puzzle: p, origin: o }))).toEqual({ puzzle: p, walls: null, origin: o });
+    expect(decodeShare(encodeShare({ puzzle: p, origin: o }))).toEqual({ puzzle: withoutSolution(p), walls: null, origin: o });
     const walls = playedWalls(p);
-    expect(decodeShare(encodeShare({ puzzle: p, walls, origin: o }))).toEqual({ puzzle: p, walls, origin: o });
+    expect(decodeShare(encodeShare({ puzzle: p, walls, origin: o }))).toEqual({ puzzle: withoutSolution(p), walls, origin: o });
   }, 30_000);
 
-  it('fills the solution from the solver and takes the tier from the origin', () => {
-    const decoded = decodeShare(encodeShare({ puzzle: { ...puzzle, tier: 'easy', solution: [] }, origin }))!;
-    expect(decoded.puzzle.solution).toEqual(puzzle.solution);
+  it('leaves the solution unknown and takes the tier from the origin', () => {
+    const decoded = decodeShare(encodeShare({ puzzle: { ...puzzle, tier: 'easy' }, origin }))!;
+    expect(decoded.puzzle.solution).toBeUndefined();
     expect(decoded.puzzle.tier).toBe('hard');
   });
 
@@ -81,9 +82,46 @@ describe('encodeShare and decodeShare', () => {
     // Out of range or unreadable dates change only the label, never the puzzle.
     for (const d of ['1969-12-31', '3000-01-01', '2026-13-01', 'today']) {
       const decoded = decodeShare(encodeShare({ puzzle, origin: { tier: 'hard', date: d } }));
-      expect(decoded?.puzzle).toEqual(puzzle);
+      expect(decoded?.puzzle).toEqual(withoutSolution(puzzle));
       expect(decoded?.origin.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+});
+
+describe('decodeShare accepts whatever it can draw', () => {
+  const link = (p: Puzzle, walls?: Walls) => decodeShare(encodeShare({ puzzle: p, walls, origin }));
+  const empty = puzzle.givens.map(() => null);
+
+  it('a puzzle with many solutions', () => {
+    expect(link({ ...puzzle, givens: empty })?.puzzle.givens).toEqual(empty);
+  });
+
+  it('a puzzle with no solution', () => {
+    const contradiction: Puzzle = { ...puzzle, givens: puzzle.givens.map((g, i) => (i < 2 ? puzzle.tiles[0]! : g === puzzle.tiles[0] ? null : g)) };
+    expect(link(contradiction)?.puzzle.givens).toEqual(contradiction.givens);
+  });
+
+  it('a board where every given is a cross', () => {
+    const p: Puzzle = { tier: 'hard', size: 8, tiles: tilesOfClasses(['empty', 'cross', 'straight', 'L']), givens: new Array(64).fill(15) };
+    expect(link(p)?.puzzle.givens).toEqual(p.givens);
+  });
+
+  it('a near-empty 12x12 board', () => {
+    const tiles = [1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
+    const big: Puzzle = { tier: 'hard', size: 12, tiles, givens: new Array(144).fill(null) };
+    expect(link(big)).not.toBeNull();
+    expect(link({ ...big, givens: big.givens.map((g, i) => (i === 0 ? 1 : g)) })).not.toBeNull();
+  });
+
+  it('walls that disagree with a wall a given fixes, taking the given\'s value', () => {
+    const walls = playedWalls(puzzle).slice();
+    const given = puzzle.givens.findIndex((g) => g !== null);
+    const i = wallIndex(modelOf(puzzle), given, 1);
+    const fixed = initialBoard(puzzle)[i]!;
+    walls[i] = fixed === 'pipe' ? 'none' : 'pipe';
+    const decoded = link(puzzle, walls)!;
+    expect(decoded.walls![i]).toBe(fixed);
+    expect(decoded.walls!.filter((w, j) => j !== i)).toEqual(walls.filter((w, j) => j !== i));
   });
 });
 
@@ -128,7 +166,7 @@ describe('decodeShare rejects', () => {
     expect(decodeShare(withByte(start, 4, (b) => (b & 0x80) | 9))).toBeNull();
   });
 
-  it('a given that is not in the tile set', () => {
+  it('a given index past the end of the tile set, which names no tile', () => {
     const bytes = bytesOf(start);
     const index = 7 + Math.ceil(100 / 8);
     bytes[index] = (puzzle.size << 4) | (bytes[index]! & 15);
@@ -144,15 +182,6 @@ describe('decodeShare rejects', () => {
     expect(decodeShare(encodeShare({ puzzle: bad, origin }))).toBeNull();
   });
 
-  it('walls that are incompatible with the givens', () => {
-    const walls = playedWalls(puzzle).slice();
-    const m = modelOf(puzzle);
-    const given = puzzle.givens.findIndex((g) => g !== null);
-    const i = wallIndex(m, given, 1);
-    walls[i] = walls[i] === 'pipe' ? 'none' : 'pipe';
-    expect(decodeShare(encodeShare({ puzzle, walls, origin }))).toBeNull();
-  });
-
   it('a wall byte that is not five valid digits', () => {
     expect(decodeShare(withByte(state, bytesOf(state).length - 1, () => 250))).toBeNull();
   });
@@ -163,26 +192,6 @@ describe('decodeShare rejects', () => {
     const code = encodeShare({ puzzle: p, walls: initialBoard(p), origin: { tier: 'medium', date: '2026-11-21' } });
     expect(decodeShare(code)).not.toBeNull();
     expect(decodeShare(withByte(code, bytesOf(code).length - 1, (b) => b + 1))).toBeNull();
-  });
-
-  it('a puzzle with more than one solution', () => {
-    const open: Puzzle = { ...puzzle, givens: puzzle.givens.map(() => null) };
-    expect(decodeShare(encodeShare({ puzzle: open, origin }))).toBeNull();
-  });
-
-  it('a puzzle with no solution', () => {
-    const contradiction: Puzzle = { ...puzzle, givens: puzzle.givens.map((g, i) => (i < 2 ? puzzle.tiles[0]! : g === puzzle.tiles[0] ? null : g)) };
-    expect(decodeShare(encodeShare({ puzzle: contradiction, origin }))).toBeNull();
-  });
-
-  it('a near-empty large board, quickly, however the search would go', () => {
-    const tiles = [1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15];
-    const big: Puzzle = { tier: 'hard', size: 12, tiles, givens: new Array(144).fill(null), solution: [] };
-    const start = performance.now();
-    expect(decodeShare(encodeShare({ puzzle: big, origin }))).toBeNull();
-    expect(performance.now() - start).toBeLessThan(500);
-    // One given only, so propagation does little.
-    expect(decodeShare(encodeShare({ puzzle: { ...big, givens: big.givens.map((g, i) => (i === 0 ? 1 : g)) }, origin }))).toBeNull();
   });
 
   it('random garbage', () => {
@@ -200,8 +209,8 @@ describe('decodeShare rejects', () => {
       const i = rng.int(bytesOf(state).length);
       const changed = withByte(state, i, (b) => (b + 1 + rng.int(255)) & 255);
       const decoded = decodeShare(changed);
-      // A corrupted code may stand for another valid puzzle, but then it must re-encode to itself.
-      if (decoded !== null) expect(encodeShare(decoded)).toBe(changed);
+      // A corrupted code may stand for another puzzle. Its walls may be changed where a given fixes them, so it re-encodes to a code that decodes to the same thing.
+      if (decoded !== null) expect(decodeShare(encodeShare(decoded))).toEqual(decoded);
     }
   });
 });

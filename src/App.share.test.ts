@@ -6,7 +6,7 @@ import { createGame } from './game/game';
 import type { PuzzleLoader } from './game/loader';
 import { codeFromHash, decodeShare, encodeShare, type ShareOrigin } from './game/share';
 import { createStore } from './game/storage';
-import { memoryBackend, smallPuzzle, solve } from './game/testing';
+import { memoryBackend, smallPuzzle, solve, withoutSolution } from './game/testing';
 
 const mounted: { unmount(): void }[] = [];
 const mountApp = (props: Record<string, unknown>) => {
@@ -78,6 +78,25 @@ describe('opening a link', () => {
     expect(pressed(wrapper)).toEqual(['false', 'false', 'false', 'false']);
     expect(label(wrapper).text()).toBe('Shared · Medium · 21 Nov 2026');
     expect(wrapper.findAll('[data-art] [data-view="given"]')).toHaveLength(puzzle.givens.filter((g) => g !== null).length);
+    expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(puzzle.size ** 2);
+  });
+
+  it('opens a link to a board of crosses, which has no solution, and draws every given', async () => {
+    const p = { tier: 'hard' as const, size: 8, tiles: [0, 3, 5, 6, 9, 10, 12, 15], givens: new Array(64).fill(15) };
+    at(`#${encodeShare({ puzzle: p, origin })}`);
+    const wrapper = mountApp({ loader: loader() });
+    await flushPromises();
+    expect(label(wrapper).text()).toBe('Shared · Medium · 21 Nov 2026');
+    expect(wrapper.find('[data-board]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-art] [data-view="given"]')).toHaveLength(64);
+  });
+
+  it('opens a link to a puzzle with many solutions', async () => {
+    const p = { ...puzzle, givens: puzzle.givens.map(() => null) };
+    at(`#${encodeShare({ puzzle: p, origin })}`);
+    const wrapper = mountApp({ loader: loader() });
+    await flushPromises();
+    expect(label(wrapper).exists()).toBe(true);
     expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(puzzle.size ** 2);
   });
 
@@ -204,7 +223,7 @@ describe('copying a link', () => {
     const decoded = decodeShare(urlOf(url))!;
     expect(decoded.walls).toBeNull();
     expect(decoded.origin).toEqual({ tier: 'easy', date: '2026-11-16' });
-    expect(decoded.puzzle).toEqual(daily);
+    expect(decoded.puzzle).toEqual(withoutSolution(daily));
   });
 
   it('copies a link to the current board with the walls the player has set', async () => {

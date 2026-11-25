@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
 import { initialBoard, type Walls } from '../engine/board';
 import { TIER_IDS } from '../engine/tiers';
+import { rotations, tileClass } from '../engine/tiles';
 import { createStore, type Saved, type SavedShared } from './storage';
 import { encodeShare } from './share';
 import { memoryBackend, throwingBackend } from './testing';
@@ -49,13 +50,20 @@ describe('store', () => {
     const givenAt = changedGiven.findIndex((g) => g !== null);
     changedGiven[givenAt] = puzzle.tiles.find((t) => t !== puzzle.solution[givenAt])!;
     const withTiles = (tiles: number[]) => ({ ...puzzle, tiles });
+    // Sorted and the right length, but one rotation of a tile is swapped for a tile of another class.
+    const notClosed = (tiles: number[]): number[] => {
+      const classOf = (t: number) => tileClass(t);
+      const drop = tiles.find((t) => rotations(t).length > 1)!;
+      const other = [...Array(16).keys()].find((t) => !tiles.includes(t) && classOf(t) !== classOf(drop))!;
+      return [...tiles.filter((t) => t !== drop), other].sort((a, b) => a - b);
+    };
     it.each<[string, unknown]>([
       ['a size below the range', { ...puzzle, size: 3, tiles: [3, 6, 9], givens: new Array(9).fill(null), solution: new Array(9).fill(3) }],
       ['a size above the range', { ...puzzle, size: 13 }],
       ['a fractional size', { ...puzzle, size: 8.5 }],
       ['a tile set shorter than the size', withTiles(puzzle.tiles.slice(1))],
       ['a tile set longer than the size', withTiles([...puzzle.tiles, 15])],
-      ['a tile set that is not closed under rotation', withTiles([...puzzle.tiles.slice(1), puzzle.tiles.includes(15) ? 0 : 15])],
+      ['a tile set that is not closed under rotation', withTiles(notClosed(puzzle.tiles))],
       ['a tile set that is not sorted', withTiles([...puzzle.tiles].reverse())],
       ['a tile set with a repeated tile', withTiles([puzzle.tiles[0]!, ...puzzle.tiles.slice(0, -1)])],
       ['a given that differs from the solution', { ...puzzle, givens: changedGiven }],

@@ -5,7 +5,7 @@ import type { Backend } from './storage';
 export function smallPuzzle(): Puzzle {
   const givens: (number | null)[] = Array.from({ length: 16 }, () => null);
   givens[0] = 3;
-  return { tier: 'medium', size: 4, tiles: [3, 6, 9, 12], givens, solution: [] };
+  return { tier: 'medium', size: 4, tiles: [3, 6, 9, 12], givens };
 }
 
 /** An in-memory stand-in for `localStorage`. */
@@ -39,9 +39,13 @@ export const throwingBackend = (): Backend => {
   };
 };
 
-/** Places every non-given tile of the puzzle's solution, the last cell last. */
-export function solve(game: { puzzle: Puzzle; placeTile(cell: number, tile: number): void }): void {
-  game.puzzle.solution.forEach((tile, cell) => {
+/** The puzzle as a share link holds it, which has no solution. */
+export const withoutSolution = (p: Puzzle): Puzzle => ({ tier: p.tier, size: p.size, tiles: p.tiles, givens: p.givens });
+
+/** Places every non-given tile of a solution, the last cell last. A game opened from a share link has none, so pass the known one. */
+export function solve(game: { puzzle: Puzzle; placeTile(cell: number, tile: number): void }, known: readonly number[] | undefined = game.puzzle.solution): void {
+  if (known === undefined) throw new Error('the puzzle has no known solution');
+  known.forEach((tile, cell) => {
     if (game.puzzle.givens[cell] === null) game.placeTile(cell, tile);
   });
 }

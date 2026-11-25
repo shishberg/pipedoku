@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countSolutions, randomSolution, solve, SOLVE_BUDGET } from './solver';
+import { countSolutions, randomSolution } from './solver';
 import { tilesOfClasses } from './tiles';
 import { createRng } from './rng';
 import { TIERS, TIER_IDS, tierTileSets } from './tiers';
@@ -47,38 +47,5 @@ describe('solver', () => {
     const seen = new Set<string>();
     for (let i = 0; i < 5; i++) seen.add(JSON.stringify(randomSolution(spec, createRng('v' + i))));
     expect(seen.size).toBeGreaterThan(1);
-  });
-
-  describe('solve', () => {
-    const spec = { size: 4, tiles: tilesOfClasses(['L']) };
-
-    it('returns the solution when there is exactly one', () => {
-      const full = randomSolution(spec, createRng('solve-unique'))!;
-      expect(solve(spec, full)).toEqual(full);
-    });
-
-    it('returns null when there are several solutions', () => {
-      expect(solve(spec, none(4))).toBeNull();
-    });
-
-    it('returns null when the search runs out of its node budget, however the search would end', () => {
-      const big = { size: 12, tiles: [1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] };
-      const start = performance.now();
-      expect(solve(big, none(12), 10)).toBeNull();
-      expect(performance.now() - start).toBeLessThan(500);
-    });
-
-    it('finishes a near-empty 12x12 board within the default budget in under 500 ms', () => {
-      const big = { size: 12, tiles: [1, 2, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15] };
-      const start = performance.now();
-      solve(big, none(12), SOLVE_BUDGET);
-      expect(performance.now() - start).toBeLessThan(500);
-    });
-
-    it('returns null when there is no solution', () => {
-      const wrong = randomSolution(spec, createRng('solve-none'))!.slice();
-      wrong[1] = wrong[0]!;
-      expect(solve(spec, wrong)).toBeNull();
-    });
   });
 });

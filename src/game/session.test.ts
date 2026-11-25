@@ -7,7 +7,7 @@ import { generate } from '../engine/generator';
 import { createGame } from './game';
 import { createStore } from './storage';
 import { encodeShare, type ShareOrigin } from './share';
-import { memoryBackend, smallPuzzle, solve, throwingBackend } from './testing';
+import { memoryBackend, smallPuzzle, solve, throwingBackend, withoutSolution } from './testing';
 
 const store = () => createStore(memoryBackend());
 
@@ -249,7 +249,7 @@ describe('createSession', () => {
       const { s } = sessionOn();
       expect(s.openShared(startCode)).toBe(true);
       expect(s.shared).toEqual({ origin, code: startCode });
-      expect(s.current?.puzzle).toEqual(puzzle);
+      expect(s.current?.puzzle).toEqual(withoutSolution(puzzle));
       expect(s.current?.board).toEqual(createGame(puzzle).board);
       expect(s.origin).toEqual(origin);
     });
@@ -267,7 +267,7 @@ describe('createSession', () => {
       s.select('hard');
       pending[0]!.resolve({ ...smallPuzzle(), tier: 'hard' });
       s.openShared(startCode);
-      solve(s.current!);
+      solve(s.current!, puzzle.solution);
       expect(s.current?.solved).toBe(true);
       expect(s.solvedTiers).toEqual([]);
       expect(createStore(backend).lastTier()).toBe('hard');
@@ -297,12 +297,24 @@ describe('createSession', () => {
       const backend = memoryBackend();
       const a = sessionOn(backend).s;
       a.openShared(startCode);
-      solve(a.current!);
+      solve(a.current!, puzzle.solution);
       a.current!.reset();
       const b = sessionOn(backend).s;
       b.openShared(startCode);
       expect(b.current?.solved).toBe(true);
       expect(b.current?.locked).toBe(false);
+    });
+
+    it('does not carry a solved flag from the slot onto the unsolved board of a link with walls', () => {
+      const backend = memoryBackend();
+      const a = sessionOn(backend).s;
+      a.openShared(startCode);
+      solve(a.current!, puzzle.solution);
+      expect(a.current?.solved).toBe(true);
+      const b = sessionOn(backend).s;
+      b.openShared(wallsCode);
+      expect(b.current?.solved).toBe(false);
+      expect(b.current?.board).toEqual(boardWith(puzzle, open));
     });
 
     it('replaces saved progress with the walls of a link that has walls', () => {
@@ -323,7 +335,7 @@ describe('createSession', () => {
       a.openShared(startCode);
       a.current!.cycleWall(open, 0);
       a.openShared(encodeShare({ puzzle: other, origin }));
-      expect(a.current?.puzzle).toEqual(other);
+      expect(a.current?.puzzle).toEqual(withoutSolution(other));
       expect(createStore(backend).loadSharedFor(encodeShare({ puzzle: other, origin }), other)).not.toBeNull();
       a.openShared(startCode);
       expect(a.current?.board).toEqual(createGame(puzzle).board);

@@ -105,7 +105,8 @@ export function createSession(
     const saved = store.loadSharedFor(startCode, puzzle);
     const game = createGame(puzzle, {
       board: link.walls ?? saved?.walls,
-      solved: saved?.solved ?? false,
+      // A link's board is judged by the game itself. Only a resumed slot keeps its solved flag.
+      solved: link.walls === null ? (saved?.solved ?? false) : false,
       onChange: (state) => store.saveShared({ puzzle, origin, walls: state.board, solved: state.solved }),
     });
     store.saveShared({ puzzle, origin, walls: game.board, solved: game.solved });

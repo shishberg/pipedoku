@@ -9,6 +9,9 @@ export interface StoredPuzzle {
   tiles: number[];
 }
 
+/** What the helpers need of a puzzle; a puzzle opened from a share link has no solution. */
+export type PuzzleShape = Omit<StoredPuzzle, 'solution'>;
+
 export const board = (page: Page): Locator => page.locator('[data-board]');
 export const cell = (page: Page, i: number): Locator => page.locator(`[data-art] g[data-cell="${i}"][data-view]`);
 export const slot = (page: Page, i: number): Locator => page.locator(`[data-slot="${i}"]`);
@@ -25,17 +28,17 @@ export async function savedPuzzle(page: Page, tier = 'easy'): Promise<StoredPuzz
   return JSON.parse(raw).puzzle as StoredPuzzle;
 }
 
-export const openCells = (p: StoredPuzzle): number[] => p.givens.flatMap((g, i) => (g === null ? [i] : []));
+export const openCells = (p: PuzzleShape): number[] => p.givens.flatMap((g, i) => (g === null ? [i] : []));
 
-const asPuzzle = (p: StoredPuzzle): Puzzle => ({ ...p, tier: 'easy', size: Math.sqrt(p.givens.length) });
+const asPuzzle = (p: PuzzleShape): Puzzle => ({ ...p, tier: 'easy', size: Math.sqrt(p.givens.length) });
 
 /** The neighbour of a cell across the wrapped edge in a direction. */
-export const neighbourOf = (p: StoredPuzzle, cell: number, dir: number): number => modelOf(asPuzzle(p)).neighbour[cell * 4 + dir]!;
+export const neighbourOf = (p: PuzzleShape, cell: number, dir: number): number => modelOf(asPuzzle(p)).neighbour[cell * 4 + dir]!;
 
-export const placeable = (p: StoredPuzzle, cell: number, tile: number): boolean => canPlace(asPuzzle(p), cell, tile);
+export const placeable = (p: PuzzleShape, cell: number, tile: number): boolean => canPlace(asPuzzle(p), cell, tile);
 
 /** True when the tile fits the cell on the board as it starts, with only the givens set. */
-export const fitsAtStart = (p: StoredPuzzle, cell: number, tile: number): boolean => tileFits(asPuzzle(p), initialBoard(asPuzzle(p)), cell, tile);
+export const fitsAtStart = (p: PuzzleShape, cell: number, tile: number): boolean => tileFits(asPuzzle(p), initialBoard(asPuzzle(p)), cell, tile);
 
 /** The right-click menu's item for a tile. */
 export const menuItem = (page: Page, tile: number): Locator => page.locator(`[role="menuitem"]:has([data-tile="${tile}"])`);
@@ -50,7 +53,7 @@ export interface WallRef {
   index: number;
 }
 
-const wallsOf = (p: StoredPuzzle, fixed: boolean): WallRef[] => {
+const wallsOf = (p: PuzzleShape, fixed: boolean): WallRef[] => {
   const puzzle = asPuzzle(p);
   const m = modelOf(puzzle);
   const isFixed = fixedWalls(puzzle);
@@ -62,17 +65,17 @@ const wallsOf = (p: StoredPuzzle, fixed: boolean): WallRef[] => {
 };
 
 /** Walls of open cells that no given touches: clicking one changes both cells. */
-export const softWalls = (p: StoredPuzzle): WallRef[] => wallsOf(p, false);
+export const softWalls = (p: PuzzleShape): WallRef[] => wallsOf(p, false);
 /** Walls of open cells that a given fixes. */
-export const fixedWallsOf = (p: StoredPuzzle): WallRef[] => wallsOf(p, true);
-export const fixedCount = (p: StoredPuzzle, cell: number): number => fixedWallsOf(p).filter((w) => w.cell === cell).length;
+export const fixedWallsOf = (p: PuzzleShape): WallRef[] => wallsOf(p, true);
+export const fixedCount = (p: PuzzleShape, cell: number): number => fixedWallsOf(p).filter((w) => w.cell === cell).length;
 
 /** The order of the hotbar's tiles, as drawn. */
 export const hotbarOrder = (page: Page): Promise<number[]> =>
   page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
 
 /** Open cells a given hotbar slot's tile can be dropped on. */
-export async function cellsFor(page: Page, p: StoredPuzzle, slotIndex: number): Promise<number[]> {
+export async function cellsFor(page: Page, p: PuzzleShape, slotIndex: number): Promise<number[]> {
   const tile = (await hotbarOrder(page))[slotIndex]!;
   const cells = openCells(p).filter((c) => placeable(p, c, tile));
   if (cells.length < 2) throw new Error(`slot ${slotIndex} fits fewer than two cells`);

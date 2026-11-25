@@ -12,8 +12,12 @@ export interface Puzzle {
   tiles: Tile[];
   /** Row-major. Null cells are for the player to fill. */
   givens: (Tile | null)[];
-  solution: Tile[];
+  /** The full solution. Daily puzzles always have it. A puzzle decoded from a share link does not: the link says nothing about it, and the puzzle may have none or many. */
+  solution?: Tile[];
 }
+
+/** A puzzle the generator made, which always has its solution. */
+export type DailyPuzzle = Puzzle & { solution: Tile[] };
 
 /** `date` is a local-date string, YYYY-MM-DD. */
 export function dailySeed(date: string, tier: TierId): string {
@@ -49,7 +53,7 @@ export function asymmetricSolution(tier: TierId, size: number, tiles: Tile[], rn
  * solution is unique. Removal is monotone (a given that cannot be dropped now cannot be dropped after more are
  * gone), so one pass leaves a minimal set.
  */
-export function generate(tier: TierId, seed: string): Puzzle {
+export function generate(tier: TierId, seed: string): DailyPuzzle {
   const { size, rules, minGivens } = TIERS[tier];
   const rng = createRng(seed);
   const tiles = tileSetFor(tier, rng);
