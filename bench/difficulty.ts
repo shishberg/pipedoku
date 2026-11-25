@@ -22,17 +22,19 @@ const START = Date.UTC(2026, 0, 1);
 const BASIC: RuleId[] = ['edge', 'single', 'hidden'];
 const WEIGHT: Partial<Record<RuleId, number>> = { agree: 10, subset: 25, probe: 60 };
 
-const EASY_SETS = TIERS.easy.sets;
-const MEDIUM_SETS = TIERS.medium.sets;
+const SETS_8 = TIERS.easy.sets;
+const SETS_9 = TIERS.hard.sets;
+const SETS_10 = TIERS.expert.sets;
+// The four tiers, then specs that are not tiers: the old Medium and Hard, and 10x10 with the probe rule, which no tier uses now.
 const CANDIDATES: Record<string, TierSpec> = {
   ...TIERS,
   'easy 8x8, min 0': { ...TIERS.easy, minGivens: 0 },
-  'basic 9x9, min 0': { size: 9, sets: MEDIUM_SETS, rules: BASIC, minGivens: 0 },
-  'agree 8x8, min 0': { size: 8, sets: EASY_SETS, rules: [...BASIC, 'agree'], minGivens: 0 },
-  'agree 8x8, min 8': { size: 8, sets: EASY_SETS, rules: [...BASIC, 'agree'], minGivens: 8 },
-  'agree 8x8, min 12': { size: 8, sets: EASY_SETS, rules: [...BASIC, 'agree'], minGivens: 12 },
-  'agree 9x9, min 12': { size: 9, sets: MEDIUM_SETS, rules: [...BASIC, 'agree'], minGivens: 12 },
-  'subset 9x9, min 0': { size: 9, sets: MEDIUM_SETS, rules: [...BASIC, 'agree', 'subset'], minGivens: 0 },
+  'basic 9x9, min 0': { size: 9, sets: SETS_9, rules: BASIC, minGivens: 0 },
+  'agree 8x8, min 8': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 8 },
+  'agree 8x8, min 12': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 12 },
+  'agree 9x9, min 12': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree'], minGivens: 12 },
+  'subset 9x9, min 0': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree', 'subset'], minGivens: 0 },
+  'probe 10x10, min 0': { size: 10, sets: SETS_10, rules: [...BASIC, 'agree', 'subset', 'probe'], minGivens: 0 },
 };
 
 /** The same steps as `generate`, for any spec. */

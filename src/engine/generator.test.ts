@@ -30,7 +30,7 @@ describe('tier sets', () => {
   it('asymmetricSolution throws instead of looping when every solution has translation symmetry', () => {
     // 10x10 straight+stub+T has only translation-symmetric solutions.
     const tiles = tilesOfClasses(['straight', 'stub', 'T']);
-    expect(() => asymmetricSolution('hard', 10, tiles, createRng('symmetric'), 3)).toThrow(/tier hard with tile set stub\+straight\+T/);
+    expect(() => asymmetricSolution('expert', 10, tiles, createRng('symmetric'), 3)).toThrow(/tier expert with tile set stub\+straight\+T/);
   });
 
   it.each(TIER_IDS)('%s: tileSetFor draws every set of the tier and nothing else', (tier) => {

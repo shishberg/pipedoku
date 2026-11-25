@@ -28,6 +28,17 @@ export const TIERS: Record<TierId, TierSpec> = {
     minGivens: 14,
   },
   medium: {
+    size: 8,
+    sets: [
+      ['stub', 'L'],
+      ['stub', 'T'],
+      ['L', 'T'],
+      ['empty', 'cross', 'straight', 'L'],
+    ],
+    rules: ['edge', 'single', 'hidden', 'agree'],
+    minGivens: 0,
+  },
+  hard: {
     size: 9,
     sets: [
       ['empty', 'stub', 'L'],
@@ -38,17 +49,6 @@ export const TIERS: Record<TierId, TierSpec> = {
     rules: ['edge', 'single', 'hidden', 'agree'],
     minGivens: 0,
   },
-  hard: {
-    size: 10,
-    sets: [
-      ['straight', 'stub', 'L'],
-      ['straight', 'L', 'T'],
-      ['empty', 'cross', 'stub', 'L'],
-      ['empty', 'cross', 'L', 'T'],
-    ],
-    rules: ['edge', 'single', 'hidden', 'agree', 'subset'],
-    minGivens: 0,
-  },
   expert: {
     size: 10,
     sets: [
@@ -57,7 +57,7 @@ export const TIERS: Record<TierId, TierSpec> = {
       ['empty', 'cross', 'stub', 'L'],
       ['empty', 'cross', 'L', 'T'],
     ],
-    rules: ['edge', 'single', 'hidden', 'agree', 'subset', 'probe'],
+    rules: ['edge', 'single', 'hidden', 'agree', 'subset'],
     minGivens: 0,
   },
 };

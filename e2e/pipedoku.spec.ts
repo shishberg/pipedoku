@@ -220,9 +220,9 @@ test.describe('desktop', () => {
     await expect(cell(page, a!).locator('[data-tile]')).toHaveAttribute('data-tile', wanted!);
   });
 
-  test('key 0 places the tenth tile of a Hard board', async ({ page }) => {
-    await page.locator('[data-value="hard"]').click();
-    const puzzle = await savedPuzzle(page, 'hard');
+  test('key 0 places the tenth tile of an Expert board', async ({ page }) => {
+    await page.locator('[data-value="expert"]').click();
+    const puzzle = await savedPuzzle(page, 'expert');
     await expect(page.locator('[data-slot]')).toHaveCount(10);
     const [a] = await cellsFor(page, puzzle, 9);
     await page.locator(`[data-gridcell="${a}"]`).focus();

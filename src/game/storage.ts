@@ -1,5 +1,7 @@
 import type { Puzzle } from '../engine/generator';
-import { TIERS, TIER_IDS, tierTileSets, type TierId } from '../engine/tiers';
+import { TIER_IDS, type TierId } from '../engine/tiers';
+import { getModel } from '../engine/model';
+import { DIRS, hasArm, opposite, rotate, type Tile } from '../engine/tiles';
 import { givensAgree, isWall, type Walls } from '../engine/board';
 import { validate } from '../engine/validate';
 import { encodeShare, type ShareOrigin } from './share';
@@ -50,18 +52,36 @@ const isTier = (v: unknown): v is TierId => TIER_IDS.includes(v as TierId);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isTile = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 16;
 
+const MIN_SIZE = 4;
+const MAX_SIZE = 12;
+
+/** True when `tiles` is a sorted list of distinct tiles that contains every rotation of each of its tiles. */
+const isTileSet = (tiles: readonly number[]): boolean =>
+  tiles.every((t, i) => isTile(t) && (i === 0 || tiles[i - 1]! < t) && [1, 2, 3].every((k) => tiles.includes(rotate(t, k))));
+
+/** True when `solution` fills every row and column with each tile once and the arms of neighbouring cells match, wrapping at the edges. */
+function isSolvedGrid(size: number, tiles: readonly Tile[], solution: readonly Tile[]): boolean {
+  const m = getModel(size, tiles);
+  if (!solution.every((t) => m.tileIndex[t]! >= 0)) return false;
+  if (!m.lines.every((cells) => new Set(Array.from(cells, (c) => solution[c])).size === size)) return false;
+  return solution.every((t, cell) => DIRS.every((d) => hasArm(t, d) === hasArm(solution[m.neighbour[cell * 4 + d]!]!, opposite(d))));
+}
+
+/**
+ * A saved puzzle is kept for its date when it is a valid puzzle on its own terms, whatever the tier's spec is now.
+ * A tier change therefore takes effect from the next day for anyone who already loaded today's puzzle.
+ */
 function parsePuzzle(v: unknown, tier: TierId): Puzzle | null {
   if (!isObject(v) || v.tier !== tier) return null;
   const { size, tiles, givens, solution } = v;
-  const spec = TIERS[tier];
-  if (size !== spec.size) return null;
-  const cells = (size as number) ** 2;
-  if (!Array.isArray(tiles)) return null;
-  const expected = tierTileSets(tier).find((e) => tiles.length === e.length && tiles.every((t, i) => t === e[i]));
-  if (expected === undefined) return null;
+  if (typeof size !== 'number' || !Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) return null;
+  const cells = size ** 2;
+  if (!Array.isArray(tiles) || tiles.length !== size || !tiles.every(isTile) || !isTileSet(tiles)) return null;
   if (!Array.isArray(givens) || givens.length !== cells || !givens.every((g) => g === null || isTile(g))) return null;
   if (!Array.isArray(solution) || solution.length !== cells || !solution.every(isTile)) return null;
-  const puzzle: Puzzle = { tier, size: spec.size, tiles: expected, givens, solution };
+  if (!isSolvedGrid(size, tiles, solution)) return null;
+  if (!givens.every((g, i) => g === null || g === solution[i])) return null;
+  const puzzle: Puzzle = { tier, size, tiles, givens, solution };
   return givensAgree(puzzle) ? puzzle : null;
 }
 

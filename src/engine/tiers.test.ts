@@ -17,18 +17,38 @@ describe('tier specs', () => {
     expect([...TIER_IDS]).toEqual(['easy', 'medium', 'hard', 'expert']);
   });
 
-  it('allows the subset rule from Hard and the probe rule only in Expert', () => {
+  it('adds the agree rule in Medium, the subset rule in Expert, and uses the probe rule in no tier', () => {
     expect(TIERS.easy.rules).toEqual(['edge', 'single', 'hidden']);
     expect(TIERS.medium.rules).toEqual(['edge', 'single', 'hidden', 'agree']);
-    expect(TIERS.hard.rules).toEqual(['edge', 'single', 'hidden', 'agree', 'subset']);
-    expect(TIERS.expert.rules).toEqual(['edge', 'single', 'hidden', 'agree', 'subset', 'probe']);
+    expect(TIERS.hard.rules).toEqual(['edge', 'single', 'hidden', 'agree']);
+    expect(TIERS.expert.rules).toEqual(['edge', 'single', 'hidden', 'agree', 'subset']);
+    for (const tier of TIER_IDS) expect(TIERS[tier].rules).not.toContain('probe');
   });
 
-  it('keeps Medium and Hard sizes and gives Expert the same size, sets and floor as Hard', () => {
-    expect(TIERS.medium.size).toBe(9);
-    expect(TIERS.hard.size).toBe(10);
-    expect(TIERS.expert.size).toBe(10);
-    expect(TIERS.expert.sets).toEqual(TIERS.hard.sets);
+  it('sizes the tiers 8, 8, 9, 10', () => {
+    expect(TIER_IDS.map((t) => TIERS[t].size)).toEqual([8, 8, 9, 10]);
+  });
+
+  it('gives Medium the same sets as Easy, with no givens floor', () => {
+    expect(TIERS.medium.sets).toEqual(TIERS.easy.sets);
+    expect(TIERS.easy.minGivens).toBe(14);
+    expect(TIERS.medium.minGivens).toBe(0);
+    expect(TIERS.hard.minGivens).toBe(0);
     expect(TIERS.expert.minGivens).toBe(0);
+  });
+
+  it('gives Hard three-class sets of 9 tiles and Expert the sets of 10 tiles', () => {
+    expect(TIERS.hard.sets).toEqual([
+      ['empty', 'stub', 'L'],
+      ['empty', 'L', 'T'],
+      ['cross', 'stub', 'L'],
+      ['cross', 'L', 'T'],
+    ]);
+    expect(TIERS.expert.sets).toEqual([
+      ['straight', 'stub', 'L'],
+      ['straight', 'L', 'T'],
+      ['empty', 'cross', 'stub', 'L'],
+      ['empty', 'cross', 'L', 'T'],
+    ]);
   });
 });

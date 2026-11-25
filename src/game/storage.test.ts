@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generate } from '../engine/generator';
 import { initialBoard, type Walls } from '../engine/board';
-import { TIERS, TIER_IDS, tierTileSets } from '../engine/tiers';
-import { tilesOfClasses } from '../engine/tiles';
+import { TIER_IDS } from '../engine/tiers';
 import { createStore, type Saved, type SavedShared } from './storage';
 import { encodeShare } from './share';
 import { memoryBackend, throwingBackend } from './testing';
@@ -40,27 +39,43 @@ describe('store', () => {
     expect(store.load('2026-11-16', 'easy')).toBeNull();
   });
 
-  it.each([
-    ['another grid size', { ...puzzle, size: 6, givens: new Array(36).fill(null), solution: new Array(36).fill(0) }],
-    ['a tile set that is not one of the tier\'s', { ...puzzle, tiles: puzzle.tiles.slice(1) }],
-    ['a tile set from another tier', { ...puzzle, tiles: tilesOfClasses(['straight', 'stub', 'L']) }],
-    ['a reordered tile set', { ...puzzle, tiles: [...puzzle.tiles].reverse() }],
-  ])('discards a puzzle with %s from the tier spec', (_, p) => {
-    const raw = JSON.stringify({ puzzle: p, walls: initialBoard(puzzle), solved: false });
-    expect(createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy')).toBeNull();
+  describe('discards a puzzle that is not valid on its own terms', () => {
+    const swapped = puzzle.solution.slice();
+    // Swapping two cells of a row keeps the row a permutation but breaks the arm matches.
+    [swapped[0], swapped[1]] = [swapped[1]!, swapped[0]!];
+    const duplicated = puzzle.solution.slice();
+    duplicated[1] = duplicated[0]!;
+    const changedGiven = puzzle.givens.slice();
+    const givenAt = changedGiven.findIndex((g) => g !== null);
+    changedGiven[givenAt] = puzzle.tiles.find((t) => t !== puzzle.solution[givenAt])!;
+    const withTiles = (tiles: number[]) => ({ ...puzzle, tiles });
+    it.each<[string, unknown]>([
+      ['a size below the range', { ...puzzle, size: 3, tiles: [3, 6, 9], givens: new Array(9).fill(null), solution: new Array(9).fill(3) }],
+      ['a size above the range', { ...puzzle, size: 13 }],
+      ['a fractional size', { ...puzzle, size: 8.5 }],
+      ['a tile set shorter than the size', withTiles(puzzle.tiles.slice(1))],
+      ['a tile set longer than the size', withTiles([...puzzle.tiles, 15])],
+      ['a tile set that is not closed under rotation', withTiles([...puzzle.tiles.slice(1), puzzle.tiles.includes(15) ? 0 : 15])],
+      ['a tile set that is not sorted', withTiles([...puzzle.tiles].reverse())],
+      ['a tile set with a repeated tile', withTiles([puzzle.tiles[0]!, ...puzzle.tiles.slice(0, -1)])],
+      ['a given that differs from the solution', { ...puzzle, givens: changedGiven }],
+      ['a solution with a duplicate in a row', { ...puzzle, solution: duplicated }],
+      ['a solution whose arms do not match across a wall', { ...puzzle, solution: swapped }],
+      ['a solution of the wrong length', { ...puzzle, solution: puzzle.solution.slice(1) }],
+      ['an empty solution', { ...puzzle, solution: [] }],
+    ])('%s', (_, p) => {
+      const raw = JSON.stringify({ puzzle: p, walls: initialBoard(puzzle), solved: false });
+      expect(createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy')).toBeNull();
+    });
   });
 
-  it.each(TIER_IDS.flatMap((tier) => tierTileSets(tier).map((tiles) => [tier, tiles] as const)))(
-    'loads a saved %s puzzle with tiles %j',
-    (tier, tiles) => {
-      const size = TIERS[tier].size;
-      const p = { tier, size, tiles, givens: new Array(size * size).fill(null), solution: new Array(size * size).fill(0) };
-      const saved: Saved = { puzzle: p, walls: initialBoard(p), solved: false };
-      const store = createStore(memoryBackend());
-      store.save('2026-11-16', tier, saved);
-      expect(store.load('2026-11-16', tier)).toEqual(saved);
-    },
-  );
+  it.each(TIER_IDS)('loads a saved %s puzzle', (tier) => {
+    const p = generate(tier, `storage-${tier}`);
+    const saved: Saved = { puzzle: p, walls: initialBoard(p), solved: false };
+    const store = createStore(memoryBackend());
+    store.save('2026-11-16', tier, saved);
+    expect(store.load('2026-11-16', tier)).toEqual(saved);
+  }, 30_000);
 
   it('discards walls that do not fit the puzzle', () => {
     const short: Walls = progress().walls.slice(1);
@@ -74,19 +89,6 @@ describe('store', () => {
     walls[fixed] = walls[fixed] === 'pipe' ? 'none' : 'pipe';
     const store = createStore(memoryBackend({ [KEY]: JSON.stringify({ ...progress(), walls }) }));
     expect(store.load('2026-11-16', 'easy')).toBeNull();
-  });
-
-  it('discards a puzzle whose neighbouring givens disagree on a shared wall', () => {
-    const withGivens = (first: number) => {
-      const givens = puzzle.givens.map(() => null) as (number | null)[];
-      givens[0] = first;
-      givens[1] = 1;
-      const p = { ...puzzle, givens };
-      return JSON.stringify({ puzzle: p, walls: initialBoard(p), solved: false });
-    };
-    const load = (raw: string) => createStore(memoryBackend({ [KEY]: raw })).load('2026-11-16', 'easy');
-    expect(load(withGivens(1))).not.toBeNull();
-    expect(load(withGivens(2))).toBeNull();
   });
 
   it('runs without saving when storage throws', () => {
@@ -121,13 +123,18 @@ describe('store', () => {
     expect(store.lastTier()).toBe('expert');
   });
 
-  it('loads a Hard puzzle saved before Expert existed', () => {
-    const size = TIERS.hard.size;
-    const tiles = tierTileSets('hard')[0]!;
-    const p = { tier: 'hard' as const, size, tiles, givens: new Array(size * size).fill(null), solution: new Array(size * size).fill(0) };
-    const raw = JSON.stringify({ puzzle: p, walls: initialBoard(p), solved: true });
-    const loaded = createStore(memoryBackend({ 'pipedoku:v1:2026-11-16:hard': raw })).load('2026-11-16', 'hard');
-    expect(loaded).toMatchObject({ solved: true, puzzle: { tier: 'hard', size: 10 } });
+  describe('puzzles saved under an earlier tier spec', () => {
+    // A 9x9 puzzle saved as Medium and a 10x10 one saved as Hard, as before the tiers moved up one step.
+    it.each([
+      ['a 9x9 Medium', 'medium', 'hard', 9],
+      ['a 10x10 Hard', 'hard', 'expert', 10],
+    ] as const)('keeps %s puzzle for its date', (_, saveTier, from, size) => {
+      const p = { ...generate(from, `storage-old-${from}`), tier: saveTier };
+      expect(p.size).toBe(size);
+      const raw = JSON.stringify({ puzzle: p, walls: initialBoard(p), solved: true });
+      const loaded = createStore(memoryBackend({ [`pipedoku:v1:2026-11-16:${saveTier}`]: raw })).load('2026-11-16', saveTier);
+      expect(loaded).toMatchObject({ solved: true, puzzle: { tier: saveTier, size } });
+    });
   });
 
   it('remembers the last tier and ignores a bad value', () => {

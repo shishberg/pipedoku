@@ -78,7 +78,7 @@ describe('opening a link', () => {
     expect(pressed(wrapper)).toEqual(['false', 'false', 'false', 'false']);
     expect(label(wrapper).text()).toBe('Shared · Medium · 21 Nov 2026');
     expect(wrapper.findAll('[data-art] [data-view="given"]')).toHaveLength(puzzle.givens.filter((g) => g !== null).length);
-    expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(81);
+    expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(puzzle.size ** 2);
   });
 
   it('replaces the address with the start code, and applies the walls of a link that has them', async () => {
