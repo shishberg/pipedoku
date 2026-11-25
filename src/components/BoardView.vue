@@ -497,7 +497,6 @@ onBeforeUnmount(stopListening);
         >
           <svg viewBox="0 0 100 100" aria-hidden="true">
             <TileArt :tile="item.tile" />
-            <path v-if="!item.fits" data-crossed d="M14 86L86 14" class="cross" />
           </svg>
         </button>
       </div>
@@ -640,17 +639,14 @@ onBeforeUnmount(stopListening);
   outline: var(--border-width) solid var(--pipe-blue);
   outline-offset: 2px;
 }
+/* Faded to 35% part by part rather than with the button's own opacity, so the focus ring keeps full strength. */
 .item.out {
   cursor: not-allowed;
+  background: color-mix(in srgb, var(--surface) 35%, transparent);
+  border-color: color-mix(in srgb, var(--ink) 35%, transparent);
   box-shadow: none;
 }
-.item.out :deep(.tile) {
-  opacity: 0.3;
-}
-.cross {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 9;
-  stroke-linecap: round;
+.item.out svg {
+  opacity: 0.35;
 }
 </style>

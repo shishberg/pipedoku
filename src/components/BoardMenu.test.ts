@@ -68,12 +68,13 @@ describe('right-click tile menu', () => {
     expect(menu(locked).exists()).toBe(false);
   });
 
-  it('crosses out tiles that do not fit and ignores a click on them', async () => {
+  it('fades tiles that do not fit and ignores a click on them', async () => {
     const { wrapper, game } = setup();
     await openMenu(wrapper, 1); // west is a pipe, fixed by the given in cell 0
     const state = items(wrapper).map((i) => i.attributes('aria-disabled'));
     expect(state).toEqual(['true', 'true', undefined, undefined]);
-    expect(items(wrapper).map((i) => i.find('[data-crossed]').exists())).toEqual([true, true, false, false]);
+    expect(items(wrapper).map((i) => i.classes('out'))).toEqual([true, true, false, false]);
+    expect(wrapper.find('[data-crossed]').exists()).toBe(false);
     const before = game.board;
     await items(wrapper)[0]!.trigger('click');
     expect(game.board).toBe(before);
@@ -90,7 +91,7 @@ describe('right-click tile menu', () => {
     expect(arms(game, 1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
   });
 
-  it('still shows every tile, all crossed out, when none fits', async () => {
+  it('still shows every tile, all faded, when none fits', async () => {
     const { wrapper, game } = setup();
     // Cell 5 is a finished straight, which is not in the set, and every tile of the set disagrees with one of its decided walls.
     for (const [d, n] of [[0, 1], [2, 1], [1, 2], [3, 2]] as const) for (let i = 0; i < n; i++) game.cycleWall(5, d);

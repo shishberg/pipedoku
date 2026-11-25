@@ -250,7 +250,7 @@ test.describe('desktop', () => {
     throw new Error('no open cell where only some tiles fit');
   };
 
-  test('right-clicking a cell opens a menu of the tiles; those that do not fit are crossed out and choosing one places it', async ({ page }) => {
+  test('right-clicking a cell opens a menu of the tiles; those that do not fit are faded and choosing one places it', async ({ page }) => {
     const { cell: target, fits, out, order } = await mixedCell(page);
     await page.locator(`[data-gridcell="${target}"]`).click({ button: 'right', position: { x: 4, y: 4 }, force: true });
     const menu = page.locator('[role="menu"]');
@@ -260,7 +260,7 @@ test.describe('desktop', () => {
     for (const t of fits) await expect(menuItem(page, t)).not.toHaveAttribute('aria-disabled', 'true');
     for (const t of out) {
       await expect(menuItem(page, t)).toHaveAttribute('aria-disabled', 'true');
-      await expect(menuItem(page, t).locator('[data-crossed]')).toHaveCount(1);
+      await expect(menuItem(page, t).locator('svg')).toHaveCSS('opacity', '0.35');
     }
     await menuItem(page, out[0]!).click({ force: true });
     await expect(menu).toBeVisible();
