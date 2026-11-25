@@ -296,6 +296,27 @@ test.describe('desktop', () => {
     await expect(page.locator(`[data-gridcell="${target}"]`)).toBeFocused();
   });
 
+  test('right-clicking a finished cell marks its tile and offers the tiles that fit as swaps', async ({ page }) => {
+    const { cell: target, fits } = await mixedCell(page);
+    const open = () => page.locator(`[data-gridcell="${target}"]`).click({ button: 'right', position: { x: 4, y: 4 }, force: true });
+    const menu = page.locator('[role="menu"]');
+    await open();
+    await menuItem(page, fits[0]!).click();
+    await expect(menu).toHaveCount(0);
+    await open();
+    await expect(menu).toBeVisible();
+    await expect(menuItem(page, fits[0]!)).toHaveAttribute('aria-current', 'true');
+    await expect(menuItem(page, fits[0]!)).toBeFocused();
+    await expect(menu.locator('[aria-current="true"]')).toHaveCount(1);
+    await menuItem(page, fits[0]!).click();
+    await expect(menu).toHaveCount(0);
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', String(fits[0]));
+    await open();
+    const swap = (await menu.locator('[role="menuitem"]:not([aria-disabled="true"]):not([aria-current])').first().locator('[data-tile]').getAttribute('data-tile'))!;
+    await menuItem(page, Number(swap)).click();
+    await expect(cell(page, target).locator('[data-tile]')).toHaveAttribute('data-tile', swap);
+  });
+
   test('a pointerdown outside the menu closes it', async ({ page }) => {
     const { cell: target } = await mixedCell(page);
     await page.locator(`[data-gridcell="${target}"]`).click({ button: 'right', position: { x: 4, y: 4 }, force: true });

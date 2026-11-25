@@ -93,8 +93,11 @@ describe('right-click tile menu', () => {
 
   it('still shows every tile, all faded, when none fits', async () => {
     const { wrapper, game } = setup();
-    // Cell 5 is a finished straight, which is not in the set, and every tile of the set disagrees with one of its decided walls.
+    // Cell 5 is a finished straight, which is not in the set, and its four neighbours are finished, so none of its walls may change.
     for (const [d, n] of [[0, 1], [2, 1], [1, 2], [3, 2]] as const) for (let i = 0; i < n; i++) game.cycleWall(5, d);
+    for (const [cell, dirs] of [[1, [0, 1, 3]], [4, [0, 2, 3]], [6, [0, 1, 2]], [9, [1, 2, 3]]] as const) {
+      for (const d of dirs) for (let i = 0; i < 2; i++) game.cycleWall(cell, d);
+    }
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, 5);
     expect(items(wrapper)).toHaveLength(4);
@@ -278,5 +281,52 @@ describe('wall preview and click skip a state outside the set', () => {
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
     await items(wrapper)[0]!.trigger('keydown', { key: 'Escape' });
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+  });
+
+  describe('on a finished cell', () => {
+    const finished = async () => {
+      const ctx = setup();
+      ctx.game.placeTile(5, 6);
+      await ctx.wrapper.vm.$nextTick();
+      await openMenu(ctx.wrapper, 5);
+      return ctx;
+    };
+
+    it('enables the alternatives and marks the current tile', async () => {
+      const { wrapper } = await finished();
+      expect(items(wrapper).map((i) => i.attributes('aria-disabled'))).toEqual([undefined, undefined, undefined, undefined]);
+      expect(items(wrapper).map((i) => i.attributes('aria-current'))).toEqual([undefined, 'true', undefined, undefined]);
+      expect(items(wrapper).map((i) => i.classes('current'))).toEqual([false, true, false, false]);
+    });
+
+    it('marks no tile on an unfinished cell', async () => {
+      const { wrapper } = setup();
+      await openMenu(wrapper, 5);
+      expect(items(wrapper).some((i) => i.attributes('aria-current') !== undefined)).toBe(false);
+    });
+
+    it('focuses the current tile on open', async () => {
+      const { wrapper } = await finished();
+      expect(document.activeElement).toBe(items(wrapper)[1]!.element);
+    });
+
+    it('places an alternative as one undo step', async () => {
+      const { wrapper, game } = await finished();
+      await items(wrapper)[2]!.trigger('click');
+      expect(game.tiles[5]).toBe(9);
+      expect(menu(wrapper).exists()).toBe(false);
+      game.undo();
+      expect(game.tiles[5]).toBe(6);
+    });
+
+    it('closes without an undo step or a board change when the current tile is chosen', async () => {
+      const { wrapper, game } = await finished();
+      const before = game.board;
+      await items(wrapper)[1]!.trigger('click');
+      expect(menu(wrapper).exists()).toBe(false);
+      expect(game.board).toBe(before);
+      game.undo(); // undoes the placement of the tile, not a no-op step
+      expect(game.tiles[5]).toBe(null);
+    });
   });
 });

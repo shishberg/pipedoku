@@ -75,4 +75,31 @@ describe('tileFits', () => {
     const b = withTile(withTile(start, 8, 3), 10, 3); // two 3s in row 2
     expect(tileFits(puzzle, b, 5, 6)).toBe(true);
   });
+
+  describe('on a finished cell', () => {
+    it('fits the other tiles when its neighbours are unfinished', () => {
+      const b = withTile(start, 5, 3);
+      for (const t of puzzle.tiles) expect(tileFits(puzzle, b, 5, t)).toBe(true);
+    });
+
+    it('refuses a tile that would change a wall shared with a finished neighbour', () => {
+      // Cell 6 is a finished 9 (north and west arms), so cell 5's east wall is a pipe it keeps.
+      const b = withTile(withTile(start, 5, 3), 6, 9);
+      expect(tileFits(puzzle, b, 5, 3)).toBe(true);
+      expect(tileFits(puzzle, b, 5, 12)).toBe(false); // no east arm
+      expect(tileFits(puzzle, b, 5, 9)).toBe(false); // no east arm
+    });
+
+    it('still refuses a tile that disagrees with a wall a given fixes', () => {
+      const b = withTile(start, 1, 12); // west is a pipe, fixed by the given in cell 0
+      expect(tileFits(puzzle, b, 1, 6)).toBe(false); // no west arm
+      expect(tileFits(puzzle, b, 1, 12)).toBe(true);
+    });
+
+    it('still refuses a tile that creates a violation', () => {
+      const b = withTile(withTile(start, 5, 3), 7, 6); // a 6 in cell 5's row
+      expect(tileFits(puzzle, b, 5, 6)).toBe(false);
+      expect(tileFits(puzzle, b, 5, 9)).toBe(true);
+    });
+  });
 });

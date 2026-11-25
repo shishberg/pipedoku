@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
 import { getModel } from '../engine/model';
 import { DIRS, opposite, tileLabel, type Dir, type Tile } from '../engine/tiles';
-import { cellArms, fixedWalls, nextWall, wallIndex, type ArmQuad } from '../engine/board';
+import { cellArms, finishedTile, fixedWalls, modelOf, nextWall, wallIndex, type ArmQuad } from '../engine/board';
 import { tileFits } from '../engine/fit';
 import BoardFrame from './BoardFrame.vue';
 import CellFlagFrame from './CellFlagFrame.vue';
@@ -246,7 +246,8 @@ const menuPos = ref<{ left: number; top: number } | null>(null);
 const menuItems = computed(() => {
   const m = menu.value;
   if (m === null) return [];
-  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, m.cell, tile) }));
+  const current = finishedTile(modelOf(props.game.puzzle), props.game.board, m.cell);
+  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, m.cell, tile), current: tile === current }));
 });
 const menuStyle = computed(() => {
   const m = menu.value;
@@ -279,7 +280,8 @@ async function openMenu(e: MouseEvent, cell: number): Promise<void> {
   placeMenu();
   await nextTick(); // the menu is hidden until it has a position, and a hidden element cannot take focus
   const buttons = menuButtons();
-  (buttons.find((b) => b.getAttribute('aria-disabled') !== 'true') ?? buttons[0])?.focus({ preventScroll: true });
+  const enabled = (b: HTMLElement): boolean => b.getAttribute('aria-disabled') !== 'true';
+  (buttons.find((b) => b.getAttribute('aria-current') === 'true' && enabled(b)) ?? buttons.find(enabled) ?? buttons[0])?.focus({ preventScroll: true });
 }
 
 function closeMenu(refocus = false): void {
@@ -292,7 +294,7 @@ function closeMenu(refocus = false): void {
 function choose(tile: Tile, fits: boolean): void {
   const cell = menu.value?.cell;
   if (!fits || cell === undefined) return;
-  props.game.placeTile(cell, tile);
+  props.game.placeTile(cell, tile); // a no-op on the current tile: the board is unchanged, so no undo step
   closeMenu(true);
 }
 
@@ -489,9 +491,10 @@ onBeforeUnmount(stopListening);
           type="button"
           role="menuitem"
           class="item"
-          :class="{ out: !item.fits }"
+          :class="{ out: !item.fits, current: item.current }"
           :aria-label="tileLabel(item.tile)"
           :aria-disabled="!item.fits || undefined"
+          :aria-current="item.current || undefined"
           tabindex="-1"
           @click="choose(item.tile, item.fits)"
         >
@@ -645,6 +648,16 @@ onBeforeUnmount(stopListening);
   background: color-mix(in srgb, var(--surface) 35%, transparent);
   border-color: color-mix(in srgb, var(--ink) 35%, transparent);
   box-shadow: none;
+}
+/* The finished cell's own tile: a thick ink ring outside the border. The focus ring keeps its usual offset and covers the ring's outer edge, so it stays inside the menu's padding. */
+.item.current {
+  box-shadow: 0 0 0 3px var(--ink);
+}
+.item.current:not(.out) {
+  background: var(--accent);
+}
+.item.current.out {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 35%, transparent);
 }
 .item.out svg {
   opacity: 0.35;
