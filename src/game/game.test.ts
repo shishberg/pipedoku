@@ -22,8 +22,7 @@ describe('cycleWall', () => {
     // Cell 5 with north pipe, south and west none: east none would be a stub, which is not in the set.
     const g = createGame(smallPuzzle());
     g.cycleWall(5, 0);
-    g.cycleWall(5, 2);
-    g.cycleWall(5, 2);
+    g.cycleWall(5, 2); // south pipe is skipped, since north and south pipes match no elbow
     g.cycleWall(5, 3);
     g.cycleWall(5, 3);
     expect(arms(g, 5)).toEqual(['pipe', 'ghost', 'none', 'none']);

@@ -159,10 +159,45 @@ describe('nextWall', () => {
     expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
   });
 
-  it('uses the normal cycle while another wall of both cells is undecided', () => {
-    const b = around5('pipe', 'none', 'ghost');
+  it('skips a state that no tile fits even while a wall of the cell is still undecided', () => {
+    const b = [...start];
+    b[wallIndex(m, 5, 0)] = 'pipe';
+    b[wallIndex(m, 5, 3)] = 'pipe'; // south is ghost. East pipe would give N+E+W, which no elbow matches; east none fits N+W.
+    expect(nextWall(puzzle, b, 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
+  });
+
+  it('uses the normal cycle when both states leave a cell with no matching tile', () => {
+    const b = [...start];
+    b[wallIndex(m, 5, 0)] = 'pipe';
+    b[wallIndex(m, 5, 2)] = 'pipe'; // N and S pipes: no elbow, whatever the east wall is
     expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
     expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+  });
+
+  it('uses the normal cycle when a cell has one decided wall and every state still matches', () => {
+    const b = [...start];
+    b[wallIndex(m, 5, 0)] = 'pipe';
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
+  });
+
+  it('checks the neighbour across the wall when it has ghost walls', () => {
+    const b = [...start];
+    b[wallIndex(m, 6, 0)] = 'pipe';
+    b[wallIndex(m, 6, 1)] = 'pipe'; // cell 6: N and E pipes, south ghost. A west pipe would give N+E+W, which no elbow matches.
+    expect(nextWall(puzzle, b, 5, 1)).toBe('none');
+    expect(nextWall(puzzle, b, 6, 3)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
+  });
+
+  it('uses the normal cycle when the cell already sits in a pattern no tile matches', () => {
+    const b = around5('pipe', 'pipe', 'none'); // N and S pipes, with west none: no tile, whatever the east wall is
+    expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
+    expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
+    expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
   });
 
   it('rules a state out because of the neighbour that shares the wall', () => {

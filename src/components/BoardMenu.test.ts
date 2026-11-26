@@ -94,10 +94,9 @@ describe('right-click tile menu', () => {
   it('still shows every tile, all faded, when none fits', async () => {
     const { wrapper, game } = setup();
     // Cell 5 is a finished straight, which is not in the set, and its four neighbours are finished, so none of its walls may change.
-    for (const [d, n] of [[0, 1], [2, 1], [1, 2], [3, 2]] as const) for (let i = 0; i < n; i++) game.cycleWall(5, d);
-    for (const [cell, dirs] of [[1, [0, 1, 3]], [4, [0, 2, 3]], [6, [0, 1, 2]], [9, [1, 2, 3]]] as const) {
-      for (const d of dirs) for (let i = 0; i < 2; i++) game.cycleWall(cell, d);
-    }
+    // The straight N+S is placed from the hotbar, since clicking walls cannot reach a pattern outside the set.
+    game.placeTile(5, 5);
+    for (const [cell, tile] of [[1, 6], [4, 12], [6, 3], [9, 3]] as const) game.placeTile(cell, tile);
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, 5);
     expect(items(wrapper)).toHaveLength(4);
