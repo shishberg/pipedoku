@@ -193,6 +193,16 @@ describe('nextWall', () => {
     expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
   });
 
+  it('ignores a cell that rules out both states and still applies the skip from the other cell', () => {
+    const b = [...start];
+    b[wallIndex(m, 5, 0)] = 'pipe';
+    b[wallIndex(m, 5, 2)] = 'pipe'; // cell 5 matches no elbow, so it rules out both states
+    b[wallIndex(m, 6, 0)] = 'pipe';
+    b[wallIndex(m, 6, 1)] = 'pipe'; // cell 6 rules out a west pipe, which would make a T
+    expect(nextWall(puzzle, b, 5, 1)).toBe('none');
+    expect(nextWall(puzzle, b, 6, 3)).toBe('none');
+  });
+
   it('uses the normal cycle when the cell already sits in a pattern no tile matches', () => {
     const b = around5('pipe', 'pipe', 'none'); // N and S pipes, with west none: no tile, whatever the east wall is
     expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');

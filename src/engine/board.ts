@@ -86,37 +86,44 @@ export function initialBoard(puzzle: Puzzle): Walls {
   return fixedWalls(puzzle).map((f) => f ?? 'ghost');
 }
 
-/** True when every decided wall of `cell` on `board` matches the arms of `tile`. Ghost walls match either. */
-export function agreesWithDecidedWalls(m: Model, board: Walls, cell: number, tile: Tile): boolean {
+/**
+ * True when every decided wall of `cell` on `board` matches the arms of `tile`. Ghost walls match either.
+ * `override` replaces the board's value for one wall index, so a candidate state can be tried without copying the board.
+ */
+export function agreesWithDecidedWalls(m: Model, board: Walls, cell: number, tile: Tile, override?: readonly [number, Wall]): boolean {
   return DIRS.every((d) => {
-    const w = board[wallIndex(m, cell, d)];
+    const i = wallIndex(m, cell, d);
+    const w = override !== undefined && override[0] === i ? override[1] : board[i];
     return w === 'ghost' || w === (hasArm(tile, d) ? 'pipe' : 'none');
   });
 }
 
-/**
- * True when the wall on side `dir` of `cell` cannot take `state` because one of the two cells that share it
- * would then have no tile in the puzzle's set that agrees with its decided walls. Ghost walls count as either pipe or none,
- * so a cell with all four walls decided is the case where the one remaining tile must be in the set.
- */
-function ruledOut(puzzle: Puzzle, board: Walls, cell: number, dir: Dir, state: 'pipe' | 'none'): boolean {
-  const m = modelOf(puzzle);
-  const trial = [...board];
-  trial[wallIndex(m, cell, dir)] = state;
-  return [cell, m.neighbour[cell * 4 + dir]!].some((c) => !m.tiles.some((t) => agreesWithDecidedWalls(m, trial, c, t)));
+/** True when no tile in the puzzle's set agrees with the decided walls of `cell`, with wall index `wall` set to `state`. */
+function noTileFits(m: Model, board: Walls, cell: number, wall: number, state: 'pipe' | 'none'): boolean {
+  return !m.tiles.some((t) => agreesWithDecidedWalls(m, board, cell, t, [wall, state]));
 }
 
 /**
  * The state a click on the wall on side `dir` of `cell` sets next: the normal cycle (ghost, pipe, none, ghost),
- * except that a state is skipped when, for either cell sharing the wall, no tile in the puzzle's set agrees with that cell's
- * decided walls plus the new state (ghost walls match either way).
- * When both pipe and none are ruled out, or neither is, the normal cycle applies. This does not look at rows or columns.
+ * except that a state is skipped when it is ruled out. For each of the two cells that share the wall, a state is ruled out
+ * when no tile in the puzzle's set agrees with that cell's decided walls plus that state (ghost walls match either way).
+ * A cell that rules out both states is already in a pattern no tile matches, so it says nothing about this wall and is ignored.
+ * Otherwise the cells' results are combined: a state is ruled out when either cell rules it out.
+ * When both pipe and none end up ruled out, or neither is, the normal cycle applies. This does not look at rows or columns.
  */
 export function nextWall(puzzle: Puzzle, board: Walls, cell: number, dir: Dir): Wall {
-  const current = board[wallIndex(modelOf(puzzle), cell, dir)]!;
-  const pipeOut = ruledOut(puzzle, board, cell, dir, 'pipe');
-  const noneOut = ruledOut(puzzle, board, cell, dir, 'none');
-  let next = NEXT_WALL[current];
+  const m = modelOf(puzzle);
+  const wall = wallIndex(m, cell, dir);
+  let pipeOut = false;
+  let noneOut = false;
+  for (const c of [cell, m.neighbour[cell * 4 + dir]!]) {
+    const p = noTileFits(m, board, c, wall, 'pipe');
+    const n = noTileFits(m, board, c, wall, 'none');
+    if (p && n) continue;
+    pipeOut ||= p;
+    noneOut ||= n;
+  }
+  let next = NEXT_WALL[board[wall]!];
   if (pipeOut === noneOut) return next;
   while ((next === 'pipe' && pipeOut) || (next === 'none' && noneOut)) next = NEXT_WALL[next];
   return next;

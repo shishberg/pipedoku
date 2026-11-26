@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { cellArms, modelOf } from '../engine/board';
+import { cellArms, finishedTile, modelOf } from '../engine/board';
 import { generate } from '../engine/generator';
 import { createGame } from '../game/game';
 import { smallPuzzle, solve } from '../game/testing';
@@ -94,9 +94,12 @@ describe('right-click tile menu', () => {
   it('still shows every tile, all faded, when none fits', async () => {
     const { wrapper, game } = setup();
     // Cell 5 is a finished straight, which is not in the set, and its four neighbours are finished, so none of its walls may change.
-    // The straight N+S is placed from the hotbar, since clicking walls cannot reach a pattern outside the set.
+    // The straight N+S is not in the set, so it is placed by calling `game.placeTile` directly: neither the hotbar nor wall clicks can make it.
     game.placeTile(5, 5);
-    for (const [cell, tile] of [[1, 6], [4, 12], [6, 3], [9, 3]] as const) game.placeTile(cell, tile);
+    // Cell 0 is a given N+E elbow, so cell 1's west wall is a pipe and cell 1 needs a west arm.
+    for (const [cell, tile] of [[1, 12], [4, 12], [6, 3], [9, 3]] as const) game.placeTile(cell, tile);
+    const m = modelOf(game.puzzle);
+    for (const c of [1, 4, 5, 6, 9]) expect(finishedTile(m, game.board, c)).not.toBeNull();
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, 5);
     expect(items(wrapper)).toHaveLength(4);
