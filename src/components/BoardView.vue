@@ -46,7 +46,6 @@ const digitKeys = (n: number): string[] => Array.from({ length: Math.min(n, 10) 
 
 const uid = useId();
 const clipId = `${uid}-clip`;
-const wedgeId = (dir: number): string => `${uid}-wedge-${dir}`;
 const hatchId = `${uid}-hatch`;
 const cellId = (i: number): string => `${uid}-cell${i}`;
 
@@ -135,8 +134,7 @@ const wallZones = computed(() => {
     { cell: other, dir: opposite(w.dir) },
   ].map((z) => {
     const at = cellOrigin(z.cell, size.value);
-    // A pipe is previewed with the shape DraftArt draws for the cell once the arm is placed. With other pipes in
-    // the cell, only the wedge on the new arm's side is kept, so the preview adds just that part of the merged shape.
+    // A pipe is previewed with the whole shape DraftArt draws for the cell once the arm is placed.
     const arms = armsByCell.value[z.cell]!;
     const others = DIRS.reduce<number>((m, d) => (d !== z.dir && arms[d] === 'pipe' ? m | (1 << d) : m), 0);
     const mask = others | (1 << z.dir);
@@ -146,7 +144,6 @@ const wallZones = computed(() => {
       mark: wallMark(z.dir, at, span.value),
       body: draftBody(mask, at, span.value),
       outline: draftOutline(mask, at, span.value),
-      clip: others === 0 ? undefined : `url(#${wedgeId(z.dir)})`,
     };
   });
 });
@@ -371,9 +368,6 @@ onBeforeUnmount(stopListening);
     <div class="stack">
       <svg :viewBox="viewBox" class="art" aria-hidden="true">
         <defs>
-          <clipPath v-for="d in DIRS" :id="wedgeId(d)" :key="`wedge-${d}`" :data-wedge="d">
-            <polygon points="0,0 100,0 50,50" :transform="turn(d)" />
-          </clipPath>
           <clipPath :id="clipId">
             <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" />
           </clipPath>
@@ -410,7 +404,7 @@ onBeforeUnmount(stopListening);
         <g v-if="wallZones" data-wall-hover :data-pressed="pressed || undefined" :clip-path="`url(#${clipId})`" pointer-events="none">
           <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
             <g v-if="wallZones[0]!.next === 'pipe'" class="fills">
-              <path v-for="z in wallZones" :key="z.cell" :transform="origin(z.cell)" :d="z.body" :clip-path="z.clip" />
+              <path v-for="z in wallZones" :key="z.cell" :transform="origin(z.cell)" :d="z.body" />
             </g>
             <g
               v-for="z in wallZones"
@@ -421,7 +415,7 @@ onBeforeUnmount(stopListening);
               :transform="`${origin(z.cell)} ${z.next === 'ghost' ? turn(z.dir) : ''}`"
               class="next"
             >
-              <path v-if="z.next === 'pipe'" :d="z.outline" :clip-path="z.clip" class="side" />
+              <path v-if="z.next === 'pipe'" :d="z.outline" class="side" />
               <path v-else-if="z.next === 'none'" :d="z.mark" class="mark" />
               <path v-else d="M32 0V32M68 0V32" class="dash" />
             </g>
