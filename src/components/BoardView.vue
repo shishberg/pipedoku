@@ -142,8 +142,8 @@ const wallZones = computed(() => {
       ...z,
       next,
       mark: wallMark(z.dir, at, span.value),
-      body: draftBody(mask, at, span.value),
-      outline: draftOutline(mask, at, span.value),
+      body: next === 'pipe' ? draftBody(mask, at, span.value) : '',
+      outline: next === 'pipe' ? draftOutline(mask, at, span.value) : '',
     };
   });
 });

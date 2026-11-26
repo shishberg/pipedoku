@@ -118,6 +118,8 @@ describe('BoardView', () => {
     const centre = () => wrapper.findAll('[data-wall-hover] > g')[4]!;
     const previewOutline = (cell: number) => centre().find(`[data-wall-half="${cell}"] .side`).attributes('d');
     const previewBody = centre().findAll('.fills path').map((p) => p.attributes('d'));
+    expect(previewBody).toHaveLength(2);
+    for (const d of previewBody) expect(d).toMatch(/^M.+Z$/);
     const outlines = [previewOutline(5), previewOutline(6)];
     expect(outlines[0]).not.toMatch(/^M[\d.]+ -?[\d.]+V/);
     await hit(wrapper, 5, 1).trigger('click');
@@ -143,14 +145,16 @@ describe('BoardView', () => {
     expect(cellEl(wrapper, 5).find('.draft-body').attributes('d')).toBe(bodyD);
   });
 
-  it('previews the next state a click gives, skipping a state the puzzle rules out', async () => {
+  it('previews the state a click gives, skipping one the puzzle rules out', async () => {
     const { wrapper } = setup();
+    // An L at cell 5 (north and east pipes). Clearing its east wall would leave a stub, which the L-only set rules out.
+    await place(wrapper, 5, 3);
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    for (let i = 0; i < 3; i++) {
-      const next = wrapper.find('[data-wall-half="5"]').attributes('data-next');
-      await hit(wrapper, 5, 1).trigger('click');
-      expect(arm(wrapper, 5, 1).attributes('data-state')).toBe(next);
-    }
+    const halves = () => wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
+    expect(halves().map((h) => h.attributes('data-next'))).toEqual(['ghost', 'ghost']);
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('ghost');
+    expect(arm(wrapper, 6, 3).attributes('data-state')).toBe('ghost');
   });
 
   it('previews the state after the current one: pipe, then a wall, then the dashed undecided arm', async () => {
