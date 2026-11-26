@@ -70,7 +70,8 @@ watch(layout, measure, { flush: 'post' });
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  /* Top-aligned, so a board limited by the width (a tall phone) sits under the banner and leaves the spare height below. */
+  justify-content: flex-start;
   gap: var(--space-4);
 }
 
@@ -80,6 +81,7 @@ watch(layout, measure, { flush: 'post' });
   --slot-min: min(40px, var(--slot-max));
   --slot-max: min(76px, calc((100dvh - 7.5rem) / 5));
   flex-direction: row;
+  justify-content: center;
   align-items: flex-start;
   gap: var(--space-5);
 }

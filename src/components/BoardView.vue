@@ -12,7 +12,7 @@ import HatchPattern from './HatchPattern.vue';
 import TileArt from './TileArt.vue';
 import type { WinView } from '../game/water';
 import { CELL, cellOrigin } from './placement';
-import { wallMark } from './sketch';
+import { draftBody, draftOutline, wallMark } from './sketch';
 import { placePopup } from './popup';
 import { cancelActiveGestures, swallowNextClick } from './pointerGesture';
 import { turn } from './turn';
@@ -132,7 +132,17 @@ const wallZones = computed(() => {
   return [
     { cell: w.cell, dir: w.dir },
     { cell: other, dir: opposite(w.dir) },
-  ].map((z) => ({ ...z, next, mark: wallMark(z.dir, cellOrigin(z.cell, size.value), span.value) }));
+  ].map((z) => {
+    const at = cellOrigin(z.cell, size.value);
+    // A pipe is previewed with the lone-arm pencil shape that DraftArt draws for it once placed.
+    return {
+      ...z,
+      next,
+      mark: wallMark(z.dir, at, span.value),
+      body: draftBody(1 << z.dir, at, span.value),
+      outline: draftOutline(1 << z.dir, at, span.value),
+    };
+  });
 });
 /** The wall is drawn at every wrapped offset, so the part that falls in the strip shows too. */
 const wallOffsets = computed(() => {
@@ -391,7 +401,7 @@ onBeforeUnmount(stopListening);
         <g v-if="wallZones" data-wall-hover :data-pressed="pressed || undefined" :clip-path="`url(#${clipId})`" pointer-events="none">
           <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
             <g v-if="wallZones[0]!.next === 'pipe'" class="fills">
-              <rect v-for="z in wallZones" :key="z.cell" :transform="`${origin(z.cell)} ${turn(z.dir)}`" x="32" y="-0.8" width="36" height="50.8" />
+              <path v-for="z in wallZones" :key="z.cell" :transform="origin(z.cell)" :d="z.body" />
             </g>
             <g
               v-for="z in wallZones"
@@ -399,10 +409,10 @@ onBeforeUnmount(stopListening);
               :data-wall-half="z.cell"
               :data-dir="z.dir"
               :data-next="z.next"
-              :transform="`${origin(z.cell)} ${z.next === 'none' ? '' : turn(z.dir)}`"
+              :transform="`${origin(z.cell)} ${z.next === 'ghost' ? turn(z.dir) : ''}`"
               class="next"
             >
-              <path v-if="z.next === 'pipe'" d="M32 -0.8V50M68 -0.8V50" class="side" />
+              <path v-if="z.next === 'pipe'" :d="z.outline" class="side" />
               <path v-else-if="z.next === 'none'" :d="z.mark" class="mark" />
               <path v-else d="M32 0V32M68 0V32" class="dash" />
             </g>

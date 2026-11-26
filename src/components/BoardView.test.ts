@@ -109,9 +109,32 @@ describe('BoardView', () => {
       expect(h.attributes('data-next')).toBe('pipe');
       expect(h.findAll('path')).toHaveLength(1);
     }
-    const fills = centre.findAll('.fills rect');
-    expect(fills).toHaveLength(2);
-    for (const f of fills) expect(f.attributes('width')).toBe('36');
+    expect(centre.findAll('.fills path')).toHaveLength(2);
+  });
+
+  it('previews a pipe with the same hand-drawn shape the placed pipe gets', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    const centre = () => wrapper.findAll('[data-wall-hover] > g')[4]!;
+    const previewOutline = (cell: number) => centre().find(`[data-wall-half="${cell}"] .side`).attributes('d');
+    const previewBody = centre().findAll('.fills path').map((p) => p.attributes('d'));
+    const outlines = [previewOutline(5), previewOutline(6)];
+    expect(outlines[0]).not.toMatch(/^M[\d.]+ -?[\d.]+V/);
+    await hit(wrapper, 5, 1).trigger('click');
+    for (const [i, cell] of [5, 6].entries()) {
+      expect(cellEl(wrapper, cell).find('.draft-outline').attributes('d')).toBe(outlines[i]);
+      expect(cellEl(wrapper, cell).find('.draft-body').attributes('d')).toBe(previewBody[i]);
+    }
+  });
+
+  it('previews the next state a click gives, skipping a state the puzzle rules out', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    for (let i = 0; i < 3; i++) {
+      const next = wrapper.find('[data-wall-half="5"]').attributes('data-next');
+      await hit(wrapper, 5, 1).trigger('click');
+      expect(arm(wrapper, 5, 1).attributes('data-state')).toBe(next);
+    }
   });
 
   it('previews the state after the current one: pipe, then a wall, then the dashed undecided arm', async () => {
