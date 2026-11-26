@@ -509,7 +509,7 @@ describe('BoardView', () => {
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowDown', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowLeft', shiftKey: true });
-      expect([...cellArms(modelOf(game.puzzle), game.board, 5)]).toEqual(['pipe', 'none', 'pipe', 'pipe']);
+      expect([...cellArms(modelOf(game.puzzle), game.board, 5)]).toEqual(['pipe', 'none', 'none', 'pipe']); // south skips pipe: north and south pipes match no elbow
     });
 
     it('places the tile at the digit\'s position in the tile order it was given', async () => {

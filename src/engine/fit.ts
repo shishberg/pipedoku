@@ -1,15 +1,7 @@
-import { canPlace, canPlaceOn, finishedTile, modelOf, wallIndex, type Walls } from './board';
+import { agreesWithDecidedWalls, canPlace, canPlaceOn, finishedTile, modelOf, wallIndex, type Walls } from './board';
 import type { Puzzle } from './generator';
-import type { Model } from './model';
 import { validate } from './validate';
 import { DIRS, hasArm, type Tile } from './tiles';
-
-function agreesWithDecidedWalls(m: Model, board: Walls, cell: number, tile: Tile): boolean {
-  return DIRS.every((d) => {
-    const w = board[wallIndex(m, cell, d)];
-    return w === 'ghost' || w === (hasArm(tile, d) ? 'pipe' : 'none');
-  });
-}
 
 /**
  * True when `tile` can be placed in `cell` without breaking a rule:
