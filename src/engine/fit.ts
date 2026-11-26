@@ -1,6 +1,5 @@
 import { agreesWithDecidedWalls, canPlace, canPlaceOn, finishedTile, modelOf, wallIndex, type Walls } from './board';
 import type { Puzzle } from './generator';
-import type { Model } from './model';
 import { validate } from './validate';
 import { DIRS, hasArm, type Tile } from './tiles';
 
