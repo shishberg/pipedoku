@@ -349,19 +349,24 @@ test.describe('desktop', () => {
     const walls = softWalls(await savedPuzzle(page));
     const first = walls[0]!;
     const second = walls.find((w) => w.index !== first.index)!;
+    // A click sets pipe, or none when the puzzle's tile set rules pipe out, so each test reads the state the click gave.
     await hit(page, first.cell, first.dir).click();
+    const firstState = await armOf(page, first.cell, first.dir).getAttribute('data-state');
+    expect(firstState).not.toBe('ghost');
     const reset = page.locator('[data-reset]');
     await reset.click();
     await expect(reset).toHaveAttribute('data-armed', 'true');
-    await expect(armOf(page, first.cell, first.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, first.cell, first.dir)).toHaveAttribute('data-state', firstState!);
     await reset.click();
     await expect(reset).toHaveAttribute('data-armed', 'false');
     await expect(armOf(page, first.cell, first.dir)).toHaveAttribute('data-state', 'ghost');
     await hit(page, second.cell, second.dir).click();
+    const secondState = await armOf(page, second.cell, second.dir).getAttribute('data-state');
+    expect(secondState).not.toBe('ghost');
     await reset.click();
     await page.waitForTimeout(3200);
     await expect(reset).toHaveAttribute('data-armed', 'false');
-    await expect(armOf(page, second.cell, second.dir)).toHaveAttribute('data-state', 'pipe');
+    await expect(armOf(page, second.cell, second.dir)).toHaveAttribute('data-state', secondState!);
   });
 
   test('solving marks the tier, survives a reload, and locks the board until reset', async ({ page }) => {
