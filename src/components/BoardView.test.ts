@@ -6,7 +6,8 @@ import { createGame, type Game } from '../game/game';
 import { smallPuzzle, solve } from '../game/testing';
 import BoardView from './BoardView.vue';
 import CellView from './CellView.vue';
-import { hotbarTiles } from './placement';
+import { CELL, cellOrigin, hotbarTiles } from './placement';
+import { draftBody, draftOutline } from './sketch';
 
 const setup = (order?: (tiles: number[]) => number[]) => {
   const game = createGame(smallPuzzle());
@@ -129,20 +130,31 @@ describe('BoardView', () => {
     }
   });
 
-  it('previews a pipe next to another pipe as the whole sketch the cell will show', async () => {
+  it('previews a pipe on a cell with no other arms as the lone arm the click will draw', async () => {
     const { wrapper } = setup();
-    await hit(wrapper, 5, 0).trigger('click');
-    expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('pipe');
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const centre = () => wrapper.findAll('[data-wall-hover] > g')[4]!;
-    const outline = centre().find('[data-wall-half="5"] .side');
-    const body = centre().findAll('.fills path')[0]!;
+    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
+    const outline = centre.find('[data-wall-half="5"] .side');
+    const body = centre.findAll('.fills path')[0]!;
     expect(outline.attributes('clip-path')).toBeUndefined();
     expect(body.attributes('clip-path')).toBeUndefined();
     const [outlineD, bodyD] = [outline.attributes('d'), body.attributes('d')];
     await hit(wrapper, 5, 1).trigger('click');
     expect(cellEl(wrapper, 5).find('.draft-outline').attributes('d')).toBe(outlineD);
     expect(cellEl(wrapper, 5).find('.draft-body').attributes('d')).toBe(bodyD);
+  });
+
+  it('previews a pipe next to another pipe as the lone arm only, without redrawing the other arm', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 0).trigger('click');
+    expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('pipe');
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
+    const at = cellOrigin(5, 4);
+    const span = 4 * CELL;
+    expect(centre.find('[data-wall-half="5"] .side').attributes('d')).toBe(draftOutline(1 << 1, at, span));
+    expect(centre.findAll('.fills path')[0]!.attributes('d')).toBe(draftBody(1 << 1, at, span));
+    expect(centre.find('[data-wall-half="5"] .side').attributes('d')).not.toBe(draftOutline((1 << 1) | (1 << 0), at, span));
   });
 
   it('previews the state a click gives, skipping one the puzzle rules out', async () => {

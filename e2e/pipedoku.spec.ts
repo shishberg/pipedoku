@@ -123,8 +123,10 @@ test.describe('desktop', () => {
     await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'pipe');
     await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'pipe');
     await hit(page, wall.other, wall.otherDir).click();
-    await expect(armOf(page, wall.cell, wall.dir)).toHaveAttribute('data-state', 'none');
-    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', 'none');
+    // The next state is none, or ghost when the puzzle's tile set rules none out for this wall. Both sides agree either way.
+    await expect(armOf(page, wall.cell, wall.dir)).not.toHaveAttribute('data-state', 'pipe');
+    const state = await armOf(page, wall.cell, wall.dir).getAttribute('data-state');
+    await expect(armOf(page, wall.other, wall.otherDir)).toHaveAttribute('data-state', state!);
   });
 
   test('undo and redo buttons step a wall back and forward', async ({ page }) => {

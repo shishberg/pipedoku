@@ -134,16 +134,13 @@ const wallZones = computed(() => {
     { cell: other, dir: opposite(w.dir) },
   ].map((z) => {
     const at = cellOrigin(z.cell, size.value);
-    // A pipe is previewed with the whole shape DraftArt draws for the cell once the arm is placed.
-    const arms = armsByCell.value[z.cell]!;
-    const others = DIRS.reduce<number>((m, d) => (d !== z.dir && arms[d] === 'pipe' ? m | (1 << d) : m), 0);
-    const mask = others | (1 << z.dir);
+    // A pipe is previewed as just this arm, with the lone-arm pencil shape. The cell's other arms are not redrawn.
     return {
       ...z,
       next,
       mark: wallMark(z.dir, at, span.value),
-      body: next === 'pipe' ? draftBody(mask, at, span.value) : '',
-      outline: next === 'pipe' ? draftOutline(mask, at, span.value) : '',
+      body: next === 'pipe' ? draftBody(1 << z.dir, at, span.value) : '',
+      outline: next === 'pipe' ? draftOutline(1 << z.dir, at, span.value) : '',
     };
   });
 });
