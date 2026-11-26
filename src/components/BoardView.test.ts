@@ -127,6 +127,25 @@ describe('BoardView', () => {
     }
   });
 
+  it('previews a pipe next to another pipe as the new arm part of the merged shape, in the wedge on its side', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 5, 0).trigger('click');
+    expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('pipe');
+    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
+    const centre = () => wrapper.findAll('[data-wall-hover] > g')[4]!;
+    const half = () => centre().find('[data-wall-half="5"]');
+    const outline = half().find('.side');
+    const body = centre().findAll('.fills path')[0]!;
+    const wedge = `url(#${wrapper.find('[data-wedge="1"]').attributes('id')})`;
+    expect(outline.attributes('clip-path')).toBe(wedge);
+    expect(body.attributes('clip-path')).toBe(wedge);
+    const [outlineD, bodyD] = [outline.attributes('d'), body.attributes('d')];
+    await hit(wrapper, 5, 1).trigger('click');
+    expect(cellEl(wrapper, 5).find('.draft-outline').attributes('d')).toBe(outlineD);
+    expect(cellEl(wrapper, 5).find('.draft-body').attributes('d')).toBe(bodyD);
+    expect(wrapper.find('[data-wedge="1"] polygon').attributes('transform')).toBe('rotate(90 50 50)');
+  });
+
   it('previews the next state a click gives, skipping a state the puzzle rules out', async () => {
     const { wrapper } = setup();
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
