@@ -64,7 +64,7 @@ The only text is the title, the tier labels, the share menu's two item labels an
 
 - `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, generator, board (walls and the placement rule), validate, fit, hotbarOrder.
 - `src/game/` holds game state, storage and share codes; `src/components/` the Vue UI.
-- Shared components and theme tokens come from the `@shishberg/ui` package.
+- Shared components and theme tokens are in `src/ui/`.
 - Tests: Vitest for the engine and components, Playwright for end-to-end.
 
 ## Build

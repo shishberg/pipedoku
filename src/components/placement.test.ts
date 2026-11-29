@@ -1,4 +1,4 @@
-import { injectLayout, provideLayout } from '@shishberg/ui';
+import { injectLayout, provideLayout } from '../ui/index.ts';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';

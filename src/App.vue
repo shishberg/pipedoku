@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AppShell, ConfirmIconButton, IconButton, SegmentedButtons, ThemeToggle } from '@shishberg/ui';
+import { AppShell, ConfirmIconButton, IconButton, SegmentedButtons, ThemeToggle } from './ui/index.ts';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import BoardFrame from './components/BoardFrame.vue';
 import PlayArea from './components/PlayArea.vue';

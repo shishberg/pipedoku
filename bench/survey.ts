@@ -6,7 +6,7 @@ import { tilesOfClasses, type Tile, type TileClass } from '../src/engine/tiles';
 
 const [sizeArg, classArg, samplesArg] = process.argv.slice(2);
 if (sizeArg === undefined || classArg === undefined) {
-  console.error('usage: pnpm --filter pipedoku survey <size> <class+class...> [samples]   e.g. survey 8 L+T');
+  console.error('usage: pnpm survey <size> <class+class...> [samples]   e.g. survey 8 L+T');
   process.exit(1);
 }
 const size = Number(sizeArg);

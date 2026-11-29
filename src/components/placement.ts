@@ -1,4 +1,4 @@
-import type { Layout } from '@shishberg/ui';
+import type { Layout } from '../ui/index.ts';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
 import type { Puzzle } from '../engine/generator';

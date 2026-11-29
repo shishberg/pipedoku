@@ -3,7 +3,7 @@
  * Sizes a square board to the room left in the viewport. The board goes in the `board` slot and whatever sits
  * beside it (below it, or to its right in the row layout) in `below`. The measured size is `--board` on the root.
  */
-import { injectLayout } from '@shishberg/ui';
+import { injectLayout } from '../ui/index.ts';
 import { onMounted, onUnmounted, ref, watch } from 'vue';
 
 const MAX = 640;

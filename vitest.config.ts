@@ -21,7 +21,6 @@ export default defineConfig({
           exclude: ['src/engine/**'],
         },
       },
-      '../../packages/ui',
     ],
   },
 });

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One game's board and hotbar, plus the tile that follows the pointer while dragging. */
-import { Confetti, Hotbar, injectLayout } from '@shishberg/ui';
+import { Confetti, Hotbar, injectLayout } from '../ui/index.ts';
 import { onMounted, onUnmounted, useId } from 'vue';
 import type { Game } from '../game/game';
 import BoardView from './BoardView.vue';

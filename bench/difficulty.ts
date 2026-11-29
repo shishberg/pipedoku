@@ -9,7 +9,7 @@
  * - score: open + 10 × agree stalls + 25 × subset stalls + 60 × probe stalls. One open cell is about one routine
  *   placement; the weights say a stall costs about as much thinking as 10, 25 or 60 routine placements.
  *
- * Usage: pnpm --filter pipedoku difficulty [days]
+ * Usage: pnpm difficulty [days]
  */
 import { asymmetricSolution } from '../src/engine/generator';
 import { grade, type RuleId } from '../src/engine/grader';

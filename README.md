@@ -23,7 +23,7 @@ There is a new puzzle each day in four tiers: Easy and Medium (8×8), Hard (9×9
 
 ## Development
 
-Pipedoku is a Vue 3, Vite and TypeScript app. It depends on a shared UI package, `@shishberg/ui`, through a pnpm workspace, so it needs to be checked out in a workspace that provides that package.
+Pipedoku is a Vue 3, Vite and TypeScript app. Install dependencies with `pnpm install`, then run the scripts below.
 
     pnpm dev          # dev server
     pnpm test         # unit and component tests (Vitest)

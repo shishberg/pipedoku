@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** The share link button and its menu: copy the link to the starting puzzle, or to the board as it is now. */
-import { IconButton } from '@shishberg/ui';
+import { IconButton } from '../ui/index.ts';
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { placePopup } from './popup';
 import { swallowNextClick } from './pointerGesture';

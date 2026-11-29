@@ -2,7 +2,7 @@
 // With --card <path>, it also writes a 1200x800 card image of the same board to that path. The card image is the game
 // board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the board, so the 3:2 image has
 // no bars and no partly cut cells.
-// Run: pnpm screenshot [easy|medium|hard|expert] [--card <path>]
+// Run: pnpm screenshot [easy|medium|hard|expert] [--date YYYY-MM-DD] [--card <path>]
 import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import { writeFile } from 'node:fs/promises';
@@ -12,13 +12,24 @@ import { parseArgs } from 'node:util';
 import { TIER_IDS } from '../src/engine/tiers';
 import { cell, openCells, savedPuzzle, slot, hit } from '../e2e/helpers';
 
-const { values: flags, positionals } = parseArgs({ options: { card: { type: 'string' } }, allowPositionals: true });
-const TIER = positionals[0] ?? 'medium';
+const { values: flags, positionals } = parseArgs({
+  options: { card: { type: 'string' }, date: { type: 'string' } },
+  allowPositionals: true,
+});
+// The default day's tile set has curves, a cross and an empty tile, so the images show a wide range of tiles.
+const DEFAULT_TIER = 'medium';
+const DEFAULT_DATE = '2026-06-10';
+const TIER = positionals[0] ?? DEFAULT_TIER;
 if (!(TIER_IDS as readonly string[]).includes(TIER)) {
   console.error(`Unknown tier "${TIER}". Valid tiers: ${TIER_IDS.join(', ')}.`);
   process.exit(1);
 }
-const FROZEN = new Date('2026-06-15T09:00:00');
+const DATE = flags.date ?? DEFAULT_DATE;
+if (!/^\d{4}-\d{2}-\d{2}$/.test(DATE)) {
+  console.error(`Bad date "${DATE}". Use YYYY-MM-DD.`);
+  process.exit(1);
+}
+const FROZEN = new Date(`${DATE}T09:00:00`);
 const FILLED = 0.65;
 const IMAGE = { width: 1200, height: 800 };
 // The block of cells in the image, 3:2 so square cells fill it exactly.

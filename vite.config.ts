@@ -1,8 +1,8 @@
 import vue from '@vitejs/plugin-vue';
-import { themeInit } from '@shishberg/ui/vite';
+import { themeInit } from './src/ui/vite.ts';
 import { defineConfig } from 'vite';
 
-// `base` is left at '/' for dev and preview. deploy.sh passes --base=/<folder>/.
+// `base` is left at '/'. Pass `--base=/<path>/` to `vite build` to serve from a subpath.
 export default defineConfig({
   plugins: [vue(), themeInit()],
 });
