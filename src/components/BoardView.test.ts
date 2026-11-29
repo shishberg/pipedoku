@@ -11,7 +11,7 @@ import { draftBody, draftOutline } from './sketch';
 
 const setup = (order?: (tiles: number[]) => number[]) => {
   const game = createGame(smallPuzzle());
-  const tiles = hotbarTiles(game.puzzle, 'horizontal');
+  const tiles = hotbarTiles(game.puzzle, 'row');
   const wrapper = mount(BoardView, { props: { game, tiles: order ? order(tiles) : tiles }, attachTo: document.body });
   return { game, wrapper };
 };
@@ -357,7 +357,7 @@ describe('BoardView', () => {
 
   it('has no hit zones on a solved, locked board, and brings them back on reset', async () => {
     const game = createGame(generate('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     solve(game);
     await wrapper.vm.$nextTick();
     expect(game.locked).toBe(true);
@@ -369,7 +369,7 @@ describe('BoardView', () => {
 
   it('does not bring a stale wall hover back after the board locks and resets', async () => {
     const game = createGame(generate('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     const zone = wrapper.find('[data-hit]:not(.fixed)');
     await zone.trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
@@ -527,14 +527,14 @@ describe('BoardView', () => {
     it('places the tile at the digit\'s position in the tile order it was given', async () => {
       const { wrapper, game } = setup((t) => [...t].reverse());
       await cellKey(wrapper, 5).trigger('keydown', { key: '1' });
-      const reversedFirst = hotbarTiles(game.puzzle, 'horizontal').at(-1)!;
+      const reversedFirst = hotbarTiles(game.puzzle, 'row').at(-1)!;
       expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(reversedFirst));
     });
 
     it('places the tenth tile with the 0 key', async () => {
       const { wrapper, game } = setup((t) => Array.from({ length: 10 }, (_, i) => t[i === 9 ? 3 : 0]!));
       await cellKey(wrapper, 5).trigger('keydown', { key: '0' });
-      const expected = hotbarTiles(game.puzzle, 'horizontal')[3]!;
+      const expected = hotbarTiles(game.puzzle, 'row')[3]!;
       expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(expected));
     });
 

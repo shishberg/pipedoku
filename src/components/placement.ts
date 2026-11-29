@@ -3,8 +3,9 @@ import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
 import type { Puzzle } from '../engine/generator';
 import { DIRS, type Tile } from '../engine/tiles';
-import { hotbarOrder, type HotbarAxis } from '../engine/hotbarOrder';
+import { hotbarOrder, type HotbarShape } from '../engine/hotbarOrder';
 import { cellArms, fixedWalls, modelOf, wallIndex } from '../engine/board';
+import { useHotbarColumns } from './hotbarColumns';
 import { trackGesture } from './pointerGesture';
 
 /** How far above a touch the dragged tile is drawn and aimed from, so a finger does not hide it. */
@@ -20,10 +21,10 @@ export const cellOrigin = (cell: number, size: number): { x: number; y: number }
 });
 
 /**
- * The hotbar's tiles in the order on screen: neighbouring slots connect along `axis`, and colours stay grouped.
+ * The hotbar's tiles in the order on screen: neighbouring slots connect across the walls of `shape`, and colours stay grouped.
  * Keys 1 to 9 and 0 pick from this order.
  */
-export const hotbarTiles = (puzzle: Puzzle, axis: HotbarAxis): Tile[] => hotbarOrder(puzzle.tiles, axis);
+export const hotbarTiles = (puzzle: Puzzle, shape: HotbarShape): Tile[] => hotbarOrder(puzzle.tiles, shape);
 
 export interface DragPreview {
   tile: Tile;
@@ -51,8 +52,10 @@ function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null 
 
 /** Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells. */
 export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
-  /** The side layout stacks the hotbar in one column; otherwise it is one row under the board. */
-  const tiles = computed(() => hotbarTiles(game.puzzle, layout.value === 'row' ? 'vertical' : 'horizontal'));
+  /** Columns of the hotbar: 1 under the board, and in the side layout 1 or, when the window is too short for that, 2. */
+  const columns = useHotbarColumns(layout, computed(() => game.puzzle.tiles.length));
+  /** The side layout stacks the hotbar in one or two columns; otherwise it is one row under the board. */
+  const tiles = computed(() => hotbarTiles(game.puzzle, layout.value !== 'row' ? 'row' : columns.value === 2 ? 'two-columns' : 'column'));
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
   /** The cell a hotbar drag would drop on. */
@@ -105,6 +108,7 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
 
   return {
     tiles,
+    columns,
     selected,
     armed,
     preview,

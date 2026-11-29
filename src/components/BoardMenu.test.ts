@@ -12,7 +12,7 @@ import { trackGesture } from './pointerGesture';
 type Wrapper = ReturnType<typeof setup>['wrapper'];
 const setup = () => {
   const game = createGame(smallPuzzle());
-  const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal') }, attachTo: document.body });
+  const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
   return { game, wrapper };
 };
 const hit = (w: Wrapper, cell: number, dir: number) => w.find(`[data-hit][data-cell="${cell}"][data-dir="${dir}"]`);
@@ -20,7 +20,7 @@ const gridCell = (w: Wrapper, cell: number) => w.find(`[data-gridcell="${cell}"]
 const menu = (w: Wrapper) => w.find('[role="menu"]');
 const items = (w: Wrapper) => w.findAll('[role="menuitem"]');
 /** The tiles in the order the menu and the hotbar show them. */
-const order = () => hotbarTiles(smallPuzzle(), 'horizontal');
+const order = () => hotbarTiles(smallPuzzle(), 'row');
 /** The menu item for a tile, wherever the tile sits in the order. */
 const itemFor = (w: Wrapper, tile: number) => items(w)[order().indexOf(tile)]!;
 const openMenu = async (w: Wrapper, cell: number) => {
@@ -58,7 +58,7 @@ describe('right-click tile menu', () => {
     expect(menu(wrapper).exists()).toBe(false);
 
     const game = createGame(generate('easy', 'play-seed'));
-    const locked = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal') }, attachTo: document.body });
+    const locked = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     solve(game);
     await locked.vm.$nextTick();
     const open = game.puzzle.givens.findIndex((g) => g === null);
@@ -152,7 +152,7 @@ describe('right-click tile menu', () => {
 
   it('closes when the board locks and when the game changes', async () => {
     const game = createGame(generate('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     const open = game.puzzle.givens.findIndex((g) => g === null);
     await openMenu(wrapper, open);
     expect(menu(wrapper).exists()).toBe(true);
@@ -165,7 +165,7 @@ describe('right-click tile menu', () => {
     await openMenu(wrapper, open);
     expect(menu(wrapper).exists()).toBe(true);
     const other = createGame(generate('easy', 'other-seed'));
-    await wrapper.setProps({ game: other, tiles: hotbarTiles(other.puzzle, 'horizontal') });
+    await wrapper.setProps({ game: other, tiles: hotbarTiles(other.puzzle, 'row') });
     expect(menu(wrapper).exists()).toBe(false);
   });
 
@@ -244,7 +244,7 @@ describe('wall preview and click skip a state outside the set', () => {
     const game = createGame(smallPuzzle());
     const gesture = { onStart: vi.fn(), onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
     const wrapper = mount(BoardView, {
-      props: { game, tiles: hotbarTiles(game.puzzle, 'horizontal'), onPress: (e: PointerEvent) => trackGesture(e, gesture) },
+      props: { game, tiles: hotbarTiles(game.puzzle, 'row'), onPress: (e: PointerEvent) => trackGesture(e, gesture) },
       attachTo: document.body,
     });
     const zone = hit(wrapper, 5, 1).element;

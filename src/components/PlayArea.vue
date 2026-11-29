@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** One game's board and hotbar, plus the tile that follows the pointer while dragging. */
 import { Confetti, Hotbar, injectLayout } from '../ui/index.ts';
-import { onMounted, onUnmounted, useId } from 'vue';
+import { computed, onMounted, onUnmounted, useId } from 'vue';
 import type { Game } from '../game/game';
 import BoardView from './BoardView.vue';
 import DraftArt from './DraftArt.vue';
@@ -14,7 +14,9 @@ import { useWin } from './useWin';
 const hatchId = `${useId()}-hatch`;
 const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
-const { tiles, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, injectLayout());
+const layout = injectLayout();
+const side = computed(() => layout.value === 'row');
+const { tiles, columns, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, layout);
 const { win, burst } = useWin(props.game, { onSolved: () => emit('solved'), onCelebrate: () => emit('celebrate') });
 
 const onKey = (e: KeyboardEvent): void => {
@@ -25,7 +27,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <Stage :style="{ '--hotbar-slots': tiles.length }">
+  <Stage :style="{ '--hotbar-rows': Math.ceil(tiles.length / columns), '--hotbar-columns': side ? columns : undefined }">
     <template #board>
       <div class="board">
         <BoardView :game="game" :tiles="tiles" :armed="armed" :hover="hover" :blocked="blocked" :win="win" @press="pressCell" />
