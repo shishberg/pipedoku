@@ -1,17 +1,19 @@
-// Renders the Pipedoku card image for the home page, ../../www/content/links/pipedoku/feature.png, and the README
-// screenshot, screenshot.png. The card image is the game board only (no title bar, no hotbar): a 6x4 block of
-// whole cells from the middle of the board, so the 3:2 card image has no bars and no partly cut cells. The board is
-// partly filled.
-// The README screenshot is the whole window, at 3x, with the same filled board.
-// Run: pnpm --filter pipedoku screenshot [easy|medium|hard|expert]
+// Plays part of a fixed day's puzzle and writes the README screenshot, screenshot.png: the whole window, at 3x.
+// With --card <path>, it also writes a 1200x800 card image of the same board to that path. The card image is the game
+// board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the board, so the 3:2 image has
+// no bars and no partly cut cells.
+// Run: pnpm screenshot [easy|medium|hard|expert] [--card <path>]
 import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import { writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { TIER_IDS } from '../src/engine/tiers';
 import { cell, openCells, savedPuzzle, slot, hit } from '../e2e/helpers';
 
-const TIER = process.argv[2] ?? 'medium';
+const { values: flags, positionals } = parseArgs({ options: { card: { type: 'string' } }, allowPositionals: true });
+const TIER = positionals[0] ?? 'medium';
 if (!(TIER_IDS as readonly string[]).includes(TIER)) {
   console.error(`Unknown tier "${TIER}". Valid tiers: ${TIER_IDS.join(', ')}.`);
   process.exit(1);
@@ -24,7 +26,8 @@ const BLOCK = { cols: 6, rows: 4 };
 const VIEWPORT = { width: 800, height: 900 };
 const README_VIEWPORT = { width: 600, height: 760 };
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
-const OUT = fileURLToPath(new URL('../../../www/content/links/pipedoku/feature.png', import.meta.url));
+// pnpm runs scripts from the package folder and sets INIT_CWD to the folder it was started in.
+const CARD_OUT = flags.card === undefined ? undefined : resolve(process.env.INIT_CWD ?? process.cwd(), flags.card);
 const README_OUT = fileURLToPath(new URL('../screenshot.png', import.meta.url));
 
 /** Fills part of the board and returns a PNG of the block of cells at 3x, and one of the whole window at 3x. */
@@ -99,17 +102,19 @@ try {
 
   const browser = await chromium.launch();
   try {
-    // The block is not exactly 1200x800 device pixels, so scale it to the card size in the browser.
     const { block: png, window } = await render(browser, url);
     await writeFile(README_OUT, window);
     console.log(`-> ${README_OUT}`);
-    const resizer = await browser.newPage({ viewport: IMAGE, deviceScaleFactor: 1 });
-    await resizer.setContent(
-      `<body style="margin:0"><img style="display:block;width:${IMAGE.width}px;height:${IMAGE.height}px" src="data:image/png;base64,${png.toString('base64')}">`,
-    );
-    await resizer.locator('img').evaluate((img) => (img as HTMLImageElement).decode());
-    await resizer.screenshot({ path: OUT });
-    console.log(`-> ${OUT}`);
+    if (CARD_OUT !== undefined) {
+      // The block is not exactly 1200x800 device pixels, so scale it to the card size in the browser.
+      const resizer = await browser.newPage({ viewport: IMAGE, deviceScaleFactor: 1 });
+      await resizer.setContent(
+        `<body style="margin:0"><img style="display:block;width:${IMAGE.width}px;height:${IMAGE.height}px" src="data:image/png;base64,${png.toString('base64')}">`,
+      );
+      await resizer.locator('img').evaluate((img) => (img as HTMLImageElement).decode());
+      await resizer.screenshot({ path: CARD_OUT });
+      console.log(`-> ${CARD_OUT}`);
+    }
   } finally {
     await browser.close();
   }

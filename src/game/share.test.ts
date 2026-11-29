@@ -224,7 +224,7 @@ describe('formatShareDate', () => {
 
 describe('shareUrl and codeFromHash', () => {
   it('puts the code in the hash of the page address', () => {
-    expect(shareUrl('abc', { origin: 'https://shishberg.click', pathname: '/pipedoku/' })).toBe('https://shishberg.click/pipedoku/#abc');
+    expect(shareUrl('abc', { origin: 'https://example.com', pathname: '/pipedoku/' })).toBe('https://example.com/pipedoku/#abc');
   });
 
   it('reads the code back out of a location hash', () => {

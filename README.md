@@ -23,13 +23,13 @@ There is a new puzzle each day in four tiers: Easy and Medium (8×8), Hard (9×9
 
 ## Development
 
-Pipedoku is a Vue 3, Vite and TypeScript app. It is developed inside a larger pnpm workspace and uses a shared UI package from it (`@shishberg/ui`), so it does not build on its own from this repo.
+Pipedoku is a Vue 3, Vite and TypeScript app. It depends on a shared UI package, `@shishberg/ui`, through a pnpm workspace, so it needs to be checked out in a workspace that provides that package.
 
-    pnpm --filter pipedoku dev         # dev server
-    pnpm --filter pipedoku test        # unit and component tests (Vitest)
-    pnpm --filter pipedoku test:e2e    # end-to-end tests (Playwright)
-    pnpm --filter pipedoku build       # type-check, then build to dist/
-    pnpm --filter pipedoku screenshot  # regenerate screenshot.png and the home-page card image
+    pnpm dev          # dev server
+    pnpm test         # unit and component tests (Vitest)
+    pnpm test:e2e     # end-to-end tests (Playwright)
+    pnpm build        # type-check, then build to dist/
+    pnpm screenshot   # regenerate screenshot.png
 
 [DESIGN.md](DESIGN.md) describes the rules, the puzzle generator, the difficulty tiers and the interface in detail.
 
