@@ -7,9 +7,10 @@ A daily logic puzzle. Play it at <https://shishberg.click/pipedoku/>.
 ## Rules
 
 - The board is a square grid that wraps around: the right edge joins the left edge, and the top edge joins the bottom.
-- Each puzzle has a set of tiles, shown in the bar under the board. Every row and every column holds each tile exactly once.
-- Pipes must join up. If a cell has a pipe on its east side, the cell to its east has one on its west side, and the same for north and south, including across the wrapped edges.
-- Some cells are given. Each puzzle has one solution, which you can reach without guessing.
+- Each puzzle has a set of tiles, shown in the bar under the board.
+- Every row and every column holds each tile exactly once.
+- Pipes must join up, including across the wrapped edges.
+- Some cells are given. Each puzzle has one solution.
 
 There is a new puzzle each day in four tiers: Easy and Medium (8×8), Hard (9×9) and Expert (10×10).
 
