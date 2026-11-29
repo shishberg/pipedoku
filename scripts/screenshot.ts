@@ -1,9 +1,12 @@
-// Renders the Pipedoku card image for the home page: ../../www/content/links/pipedoku/feature.png.
-// The image is the game board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the
-// board, so the 3:2 card image has no bars and no partly cut cells. The board is partly filled.
+// Renders the Pipedoku card image for the home page, ../../www/content/links/pipedoku/feature.png, and the README
+// screenshot, screenshot.png. The card image is the game board only (no title bar, no hotbar): a 6x4 block of
+// whole cells from the middle of the board, so the 3:2 card image has no bars and no partly cut cells. The board is
+// partly filled.
+// The README screenshot is the whole window, at 3x, with the same filled board.
 // Run: pnpm --filter pipedoku screenshot [easy|medium|hard|expert]
 import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
+import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { TIER_IDS } from '../src/engine/tiers';
 import { cell, openCells, savedPuzzle, slot, hit } from '../e2e/helpers';
@@ -19,11 +22,13 @@ const IMAGE = { width: 1200, height: 800 };
 // The block of cells in the image, 3:2 so square cells fill it exactly.
 const BLOCK = { cols: 6, rows: 4 };
 const VIEWPORT = { width: 800, height: 900 };
+const README_VIEWPORT = { width: 600, height: 760 };
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OUT = fileURLToPath(new URL('../../../www/content/links/pipedoku/feature.png', import.meta.url));
+const README_OUT = fileURLToPath(new URL('../screenshot.png', import.meta.url));
 
-/** Fills part of the board and returns a PNG of the block of cells, at 3x. */
-async function renderBlock(browser: Browser, url: string): Promise<Buffer> {
+/** Fills part of the board and returns a PNG of the block of cells at 3x, and one of the whole window at 3x. */
+async function render(browser: Browser, url: string): Promise<{ block: Buffer; window: Buffer }> {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 3, colorScheme: 'light' });
   try {
     const page = await context.newPage();
@@ -51,9 +56,10 @@ async function renderBlock(browser: Browser, url: string): Promise<Buffer> {
       for (const i of targets) await hit(page, i).click();
     }
 
-    // Drop the armed hotbar tile and move the pointer away, so no hover or drop highlight is in the image.
+    // Drop the armed hotbar tile, move the pointer away and drop focus, so no hover, drop or focus highlight is in the image.
     await page.keyboard.press('Escape');
     await page.mouse.move(0, 0);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await cell(page, cells[cells.length - 1]!).waitFor();
     await page.locator('[data-slot][aria-pressed="true"]').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.getAnimations().length === 0);
@@ -75,7 +81,11 @@ async function renderBlock(browser: Browser, url: string): Promise<Buffer> {
       height: BLOCK.rows * px,
     };
     console.log(`${TIER}: filled ${cells.length} of ${open.length} open cells`);
-    return await page.screenshot({ clip });
+    const block = await page.screenshot({ clip });
+    await page.setViewportSize(README_VIEWPORT);
+    await page.waitForFunction(() => document.getAnimations().length === 0);
+    const window = await page.screenshot();
+    return { block, window };
   } finally {
     await context.close();
   }
@@ -90,7 +100,9 @@ try {
   const browser = await chromium.launch();
   try {
     // The block is not exactly 1200x800 device pixels, so scale it to the card size in the browser.
-    const png = await renderBlock(browser, url);
+    const { block: png, window } = await render(browser, url);
+    await writeFile(README_OUT, window);
+    console.log(`-> ${README_OUT}`);
     const resizer = await browser.newPage({ viewport: IMAGE, deviceScaleFactor: 1 });
     await resizer.setContent(
       `<body style="margin:0"><img style="display:block;width:${IMAGE.width}px;height:${IMAGE.height}px" src="data:image/png;base64,${png.toString('base64')}">`,
