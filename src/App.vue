@@ -162,7 +162,7 @@ const tier = computed<TierId | null>({
 .pipedoku {
   --board-max: 640px;
   --board-shadow: 6px;
-  --hotbar-room: 200px;
+  --hotbar-room: 110px;
   --shell-side-max: calc(
     2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--board-shadow) + var(--hotbar-room) + 2 * var(--space-5)
   );

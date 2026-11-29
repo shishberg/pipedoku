@@ -1,7 +1,9 @@
-import { computed, ref, shallowRef } from 'vue';
+import type { Layout } from '@shishberg/ui';
+import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
 import type { Puzzle } from '../engine/generator';
-import { DIRS, tileClass, type Tile, type TileClass } from '../engine/tiles';
+import { DIRS, type Tile } from '../engine/tiles';
+import { hotbarOrder, type HotbarAxis } from '../engine/hotbarOrder';
 import { cellArms, fixedWalls, modelOf, wallIndex } from '../engine/board';
 import { trackGesture } from './pointerGesture';
 
@@ -17,12 +19,11 @@ export const cellOrigin = (cell: number, size: number): { x: number; y: number }
   y: Math.floor(cell / size) * CELL,
 });
 
-const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
-
-/** The hotbar's tiles: grouped by class, rotations together. Keys 1 to 9 and 0 pick from this order. */
-export function hotbarTiles(puzzle: Puzzle): Tile[] {
-  return [...puzzle.tiles].sort((a, b) => CLASS_ORDER.indexOf(tileClass(a)) - CLASS_ORDER.indexOf(tileClass(b)) || a - b);
-}
+/**
+ * The hotbar's tiles in the order on screen: neighbouring slots connect along `axis`, and colours stay grouped.
+ * Keys 1 to 9 and 0 pick from this order.
+ */
+export const hotbarTiles = (puzzle: Puzzle, axis: HotbarAxis): Tile[] => hotbarOrder(puzzle.tiles, axis);
 
 export interface DragPreview {
   tile: Tile;
@@ -49,15 +50,23 @@ function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null 
 }
 
 /** Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells. */
-export function usePlacement(game: Game) {
-  const tiles = hotbarTiles(game.puzzle);
+export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
+  /** The side layout stacks the hotbar in one column; otherwise it is one row under the board. */
+  const tiles = computed(() => hotbarTiles(game.puzzle, layout.value === 'row' ? 'vertical' : 'horizontal'));
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
   /** The cell a hotbar drag would drop on. */
   const hover = ref<number | null>(null);
   /** True while that drop would be rejected, so the board shows it as blocked. */
   const blocked = ref(false);
-  const armed = computed<Tile | null>(() => (selected.value === null ? null : (tiles[selected.value] ?? null)));
+  const armed = computed<Tile | null>(() => (selected.value === null ? null : (tiles.value[selected.value] ?? null)));
+
+  // Reordering the hotbar keeps the selection on the same tile, which has moved to another slot.
+  watch(tiles, (now, before) => {
+    if (selected.value === null) return;
+    const i = now.indexOf(before[selected.value]!);
+    selected.value = i < 0 ? null : i;
+  });
 
   /** On-screen edge of a cell, measured from the whole board. */
   function cellSize(): number {
@@ -109,11 +118,11 @@ export function usePlacement(game: Game) {
      * A drag released anywhere else selects the slot, as a tap would, because the pointer may drift past the drag threshold during a tap.
      */
     pressSlot(e: PointerEvent, i: number): void {
-      const tile = tiles[i];
+      const tile = tiles.value[i];
       if (tile === undefined || game.locked) return;
       track(e, tile, null, true, true, (cell) => {
         if (cell !== null) game.placeTile(cell, tile);
-        else selected.value = i;
+        else selected.value = tiles.value.indexOf(tile);
       });
     },
     /** Pointer down on a board cell: dragging an open cell off the board clears it. */

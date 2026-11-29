@@ -32,3 +32,40 @@ test.describe('portrait phone', () => {
     expect(gap).toBeLessThanOrEqual(24);
   });
 });
+
+const SIDE_VIEWPORTS: [number, number][] = [
+  [1440, 800],
+  [1280, 720],
+  [915, 412],
+];
+
+for (const [width, height] of SIDE_VIEWPORTS) {
+  test.describe(`side layout ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test('the expert hotbar is one column that fits the viewport height', async ({ page }) => {
+      await page.goto('/');
+      await page.locator('[data-value="expert"]').click();
+      await expect(page.locator('[data-slot]')).toHaveCount(10);
+      await board(page).waitFor();
+      // The stage sizes the slots and board after its first measurement, so wait for the layout to settle.
+      let last = '';
+      await expect
+        .poll(async () => {
+          const now = JSON.stringify(await page.locator('[data-slot]').last().boundingBox());
+          const stable = now === last;
+          last = now;
+          return stable;
+        })
+        .toBe(true);
+      const slots = await page.locator('[data-slot]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
+      const hotbar = (await page.locator('[role="toolbar"]').boundingBox())!;
+      const frame = (await board(page).boundingBox())!;
+      expect(new Set(slots.map((r) => Math.round(r.x))).size).toBe(1);
+      expect(slots.map((r) => r.y)).toEqual([...slots.map((r) => r.y)].sort((a, b) => a - b));
+      expect(hotbar.y + hotbar.height).toBeLessThanOrEqual(height);
+      expect(frame.x + frame.width).toBeLessThan(hotbar.x);
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
+    });
+  });
+}

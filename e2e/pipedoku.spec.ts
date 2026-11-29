@@ -446,7 +446,7 @@ for (const [name, width, height] of VIEWPORTS) {
   });
 }
 
-/** Viewport, the smallest board that fits it, and the smallest slot: 40px, or less where the height cannot hold five rows of 40. */
+/** Viewport and the smallest board that fits it. */
 const ROW_VIEWPORTS: [number, number, number][] = [
   [568, 320, 140],
   [667, 375, 230],
@@ -489,9 +489,10 @@ for (const [width, height, leastBoard] of ROW_VIEWPORTS) {
         const m = await measureLayout(page);
         expect(m.layout).toBe('row');
         expect(m.slots).toHaveLength(TIERS[tier as keyof typeof TIERS].size);
-        expect(new Set(m.slots.map((s) => s.left)).size).toBe(2);
-        expect(new Set(m.slots.map((s) => s.top)).size).toBe(Math.ceil(m.slots.length / 2));
-        const least = 40;
+        expect(new Set(m.slots.map((s) => s.left)).size).toBe(1);
+        expect(new Set(m.slots.map((s) => s.top)).size).toBe(m.slots.length);
+        // One column of up to ten slots: 40px where the height allows, and as large as it can be where it does not.
+        const least = Math.min(40, (m.h - 40 - 6 - 11 * 8) / 10 - 1);
         for (const s of m.slots) {
           expect(s.width).toBeGreaterThanOrEqual(least);
           expect(Math.abs(s.width - s.height)).toBeLessThan(1);

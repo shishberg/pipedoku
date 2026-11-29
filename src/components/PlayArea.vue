@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** One game's board and hotbar, plus the tile that follows the pointer while dragging. */
-import { Confetti, Hotbar } from '@shishberg/ui';
+import { Confetti, Hotbar, injectLayout } from '@shishberg/ui';
 import { onMounted, onUnmounted, useId } from 'vue';
 import type { Game } from '../game/game';
 import BoardView from './BoardView.vue';
@@ -14,7 +14,7 @@ import { useWin } from './useWin';
 const hatchId = `${useId()}-hatch`;
 const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
-const { tiles, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game);
+const { tiles, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, injectLayout());
 const { win, burst } = useWin(props.game, { onSolved: () => emit('solved'), onCelebrate: () => emit('celebrate') });
 
 const onKey = (e: KeyboardEvent): void => {
@@ -25,7 +25,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <Stage>
+  <Stage :style="{ '--hotbar-slots': tiles.length }">
     <template #board>
       <div class="board">
         <BoardView :game="game" :tiles="tiles" :armed="armed" :hover="hover" :blocked="blocked" :win="win" @press="pressCell" />

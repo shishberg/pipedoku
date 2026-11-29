@@ -77,9 +77,14 @@ watch(layout, measure, { flush: 'post' });
 
 [data-layout='row'] .stage {
   --hotbar-width: auto;
-  --hotbar-columns: 2;
+  --hotbar-columns: 1;
+  /* The hotbar's gap and padding, read by Hotbar.vue too, so the column's height can be worked out: n slots, n + 1 gaps, two borders. */
+  --hotbar-gap: clamp(2px, 1.2vw, 8px);
   --slot-min: min(40px, var(--slot-max));
-  --slot-max: min(76px, calc((100dvh - 7.5rem) / 5));
+  --slot-max: min(
+    76px,
+    calc((100dvh - 2.5rem - 2 * var(--border-width) - (var(--hotbar-slots, 10) + 1) * var(--hotbar-gap)) / var(--hotbar-slots, 10))
+  );
   flex-direction: row;
   justify-content: center;
   align-items: flex-start;

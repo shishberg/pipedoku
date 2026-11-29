@@ -9,7 +9,7 @@ import { memoryBackend } from './game/testing';
 
 const puzzle = generate('easy', 'play-seed');
 const open = puzzle.givens.flatMap((g, i) => (g === null ? [i] : []));
-const tiles = hotbarTiles(puzzle);
+const tiles = hotbarTiles(puzzle, 'horizontal');
 const model = modelOf(puzzle);
 /** Open cells with no given beside them, so a drop or click on them is never blocked by a fixed wall. */
 const frees = open.filter((c) => [0, 1, 2, 3].every((d) => puzzle.givens[model.neighbour[c * 4 + d]!] === null));
@@ -48,13 +48,15 @@ describe('hotbar', () => {
 describe('tap to place', () => {
   it('places the selected tile on a tapped cell and keeps the selection for more', async () => {
     const { wrapper } = await start();
-    await slot(wrapper, 2).trigger('click');
-    expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
+    const fits = tiles.findIndex((t) => canPlace(puzzle, frees[0]!, t) && canPlace(puzzle, frees[1]!, t));
+    expect(fits).toBeGreaterThanOrEqual(0);
+    await slot(wrapper, fits).trigger('click');
+    expect(slot(wrapper, fits).attributes('aria-pressed')).toBe('true');
     await hit(wrapper, frees[0]!).trigger('click');
     await hit(wrapper, frees[1]!).trigger('click');
     expect(wrapper.find(`[data-art] [data-cell="${frees[0]}"]`).attributes('data-view')).toBe('tile');
-    expect(wrapper.find(`[data-art] [data-cell="${frees[1]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[2]));
-    expect(slot(wrapper, 2).attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find(`[data-art] [data-cell="${frees[1]}"] [data-tile]`).attributes('data-tile')).toBe(String(tiles[fits]));
+    expect(slot(wrapper, fits).attributes('aria-pressed')).toBe('true');
   });
 
   it('cycles arms again after the selected slot is tapped a second time', async () => {
