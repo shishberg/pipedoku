@@ -1,6 +1,6 @@
 # Pipedoku
 
-A daily pipe puzzle for the browser. Play it at <https://shishberg.click/pipedoku/>.
+A daily logic puzzle. Play it at <https://shishberg.click/pipedoku/>.
 
 <img src="screenshot.png" alt="A Medium Pipedoku puzzle, partly solved" width="600">
 
