@@ -1,0 +1,206 @@
+<title>Pipedoku Given Patterns</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #f6f3fb; --fg: #241f33; --muted: #6b6480; --card: #ffffff; --border: #ddd6ee;
+  --cell-bg: #fbf9ff; --given-bg: #e6defa; --grid: #e4def2; --accent: #6a4bd8; --accent-fg: #ffffff;
+  --good: #1c8a4b; --bad: #c03348; --warn: #a8700a; --tab-bg: #ebe6f6;
+  --violet: #9a68ff; --coral: #f4465e; --green: #6cc417; --teal: #14c9a9; --blue: #3d8bff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #16131f; --fg: #ece8f7; --muted: #a39cb8; --card: #211d2e; --border: #342e47;
+    --cell-bg: #1a1626; --given-bg: #3a3157; --grid: #2f2942; --accent: #9a80ff; --accent-fg: #16131f;
+    --good: #5fd18b; --bad: #ff7a8c; --warn: #e5b45a; --tab-bg: #2a2440;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #16131f; --fg: #ece8f7; --muted: #a39cb8; --card: #211d2e; --border: #342e47;
+  --cell-bg: #1a1626; --given-bg: #3a3157; --grid: #2f2942; --accent: #9a80ff; --accent-fg: #16131f;
+  --good: #5fd18b; --bad: #ff7a8c; --warn: #e5b45a; --tab-bg: #2a2440;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: Fredoka, system-ui, sans-serif; line-height: 1.45; }
+.wrap { max-width: 1100px; margin: 0 auto; padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1 { font-size: 1.5rem; margin: 0 0 6px; }
+h2 { font-size: 1.15rem; margin: 22px 0 8px; }
+p, li { color: var(--muted); font-size: 0.92rem; margin: 6px 0; }
+ul { padding-left: 20px; margin: 6px 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin: 14px 0; position: sticky; top: 0; background: var(--bg); padding-block: 8px; z-index: 5; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab, .btn { font: inherit; border: 1px solid var(--border); background: var(--tab-bg); color: var(--fg); border-radius: 999px; padding: 5px 14px; cursor: pointer; }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn { padding: 3px 10px; font-size: 0.8rem; }
+label.toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; font-size: 0.95rem; }
+.scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 0.85rem; min-width: 640px; }
+th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--card); }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr.base td { background: var(--tab-bg); font-weight: 500; }
+.good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 14px; margin-top: 12px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+.card h3 { margin: 0 0 2px; font-size: 1rem; }
+.card .stat { font-size: 0.85rem; margin: 6px 0; color: var(--fg); }
+.card .why { font-size: 0.82rem; color: var(--bad); margin: 6px 0; overflow-wrap: anywhere; }
+.boards { display: flex; flex-wrap: wrap; gap: 10px; }
+.board { flex: 1 1 150px; max-width: 220px; min-width: 130px; }
+.board svg { width: 100%; height: auto; display: block; border-radius: 6px; }
+.board .cap { font-size: 0.72rem; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
+.board .sol { display: none; }
+.board.show .sol { display: inline; }
+.board.show .nsol { display: none; }
+.glyphs { display: inline-flex; gap: 3px; vertical-align: middle; }
+.glyphs svg { width: 14px; height: 14px; }
+.cellbg { fill: var(--cell-bg); stroke: var(--grid); stroke-width: 0.6; }
+.cellbg.g { fill: var(--given-bg); }
+.arm { stroke-width: 5; stroke-linecap: round; fill: none; }
+.hub { stroke: none; }
+.ring { fill: none; stroke-width: 2.5; }
+.c-violet { stroke: var(--violet); fill: var(--violet); } .c-coral { stroke: var(--coral); fill: var(--coral); }
+.c-green { stroke: var(--green); fill: var(--green); } .c-teal { stroke: var(--teal); fill: var(--teal); } .c-blue { stroke: var(--blue); fill: var(--blue); }
+.arm.c-violet, .arm.c-coral, .arm.c-green, .arm.c-teal, .arm.c-blue, .ring { fill: none; }
+.faint { opacity: 0.35; }
+section.tier { display: none; } section.tier.on { display: block; }
+.note { font-size: 0.8rem; color: var(--muted); }
+</style>
+
+<div class="wrap">
+  <h1>Pipedoku Given Patterns</h1>
+  <p>A prototype for picking which pattern of given tiles still makes a valid puzzle, and what each pattern costs in givens compared with today's unconstrained generator (baseline).</p>
+  <p>A puzzle counts as valid for a tier when: the solution has no translation symmetry; the tier's grader rules solve it with no guessing; it has at least the tier's minimum number of givens; and an independent solver finds exactly one solution. Every board shown passed all of these, plus its own pattern check, re-run from scratch. Each pattern got <span id="att"></span> attempts per tier, spread over the tier's tile sets, each with a fixed seed.</p>
+  <div class="bar">
+    <label class="toggle"><input type="checkbox" id="showSol"> Show solutions</label>
+    <div class="tabs" role="tablist" id="tabs"></div>
+  </div>
+  <div id="tiers"></div>
+</div>
+
+<script type="application/json" id="data">/*__DATA__*/</script>
+<script>
+(function () {
+  var D = JSON.parse(document.getElementById('data').textContent);
+  var TIERS = ['easy', 'medium', 'hard', 'expert'];
+  var CLS = { 0: 'empty', 15: 'cross', 5: 'straight', 10: 'straight' };
+  function cls(t) {
+    if (CLS[t]) return CLS[t];
+    var n = (t & 1) + ((t >> 1) & 1) + ((t >> 2) & 1) + ((t >> 3) & 1);
+    return n === 1 ? 'stub' : n === 2 ? 'L' : 'T';
+  }
+  var COL = { empty: 'violet', cross: 'violet', stub: 'coral', straight: 'green', L: 'teal', T: 'blue' };
+  var ARMS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N, E, S, W as unit offsets (x,y)
+  var CS = 20;
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function tileSvg(t, x, y) {
+    var k = cls(t), c = 'c-' + COL[k], cx = x + CS / 2, cy = y + CS / 2, s = '';
+    for (var d = 0; d < 4; d++) if (t & (1 << d)) {
+      s += '<line class="arm ' + c + '" x1="' + cx + '" y1="' + cy + '" x2="' + (cx + ARMS[d][0] * CS / 2) + '" y2="' + (cy + ARMS[d][1] * CS / 2) + '"/>';
+    }
+    s += t === 0 ? '<circle class="ring ' + c + '" cx="' + cx + '" cy="' + cy + '" r="3.4"/>' : '<circle class="hub ' + c + '" cx="' + cx + '" cy="' + cy + '" r="3.6"/>';
+    return s;
+  }
+
+  function board(ex, n) {
+    var g = ex.givensStr, sol = ex.solutionStr, bg = '', fg = '', sl = '';
+    for (var i = 0; i < n * n; i++) {
+      var x = (i % n) * CS, y = Math.floor(i / n) * CS, given = g[i] !== '.';
+      bg += '<rect class="cellbg' + (given ? ' g' : '') + '" x="' + x + '" y="' + y + '" width="' + CS + '" height="' + CS + '"/>';
+      if (given) fg += tileSvg(parseInt(g[i], 16), x, y);
+      else sl += '<g class="faint">' + tileSvg(parseInt(sol[i], 16), x, y) + '</g>';
+    }
+    return '<svg viewBox="0 0 ' + n * CS + ' ' + n * CS + '" role="img" aria-label="Pipedoku board">' + bg + '<g class="sol">' + sl + '</g>' + fg + '</svg>';
+  }
+
+  function glyphs(set) {
+    var rep = { empty: 0, cross: 15, stub: 1, straight: 5, L: 3, T: 7 };
+    return '<span class="glyphs" title="' + esc(set) + '">' + set.split('+').map(function (k) {
+      return '<svg viewBox="0 0 20 20">' + tileSvg(rep[k], 0, 0) + '</svg>';
+    }).join('') + '</span> ' + esc(set);
+  }
+
+  function fmt(x) { return x === null || x === undefined ? '-' : (Math.round(x * 10) / 10).toString(); }
+  function rules(r) { var e = Object.keys(r || {}).map(function (k) { return k + ' ' + r[k]; }); return e.length ? e.join(', ') : '-'; }
+
+  function render() {
+    document.getElementById('att').textContent = D.meta.attempts;
+    var tabs = document.getElementById('tabs'), host = document.getElementById('tiers');
+    TIERS.forEach(function (id, ti) {
+      var T = D.tiers[id];
+      if (!T) return;
+      var b = document.createElement('button');
+      b.className = 'tab'; b.type = 'button'; b.setAttribute('role', 'tab'); b.textContent = id[0].toUpperCase() + id.slice(1);
+      b.dataset.t = id;
+      tabs.appendChild(b);
+      var sec = document.createElement('section'); sec.className = 'tier'; sec.id = 'tier-' + id;
+      var base = T.baseline;
+      var h = '<h2>' + id[0].toUpperCase() + id.slice(1) + ': ' + T.size + 'x' + T.size + ', minimum ' + T.minGivens + ' givens, rules ' + esc(T.rules.join(', ')) + '</h2>';
+      h += '<p>Baseline (today\'s generator, ' + base.n + ' puzzles): median <b>' + base.median + '</b> givens, range ' + base.min + '-' + base.max + '. Tile sets: ' + T.sets.map(esc).join(' | ') + '.</p>';
+      h += '<div class="scroll"><table><thead><tr><th>Pattern</th><th>Success</th><th>Median givens</th><th>vs baseline median</th><th>Baseline (median, range)</th><th>Rules used (total)</th><th>Median ms</th></tr></thead><tbody>';
+      T.patterns.forEach(function (p) {
+        if (p.na) { h += '<tr><td>' + esc(p.name) + '</td><td colspan="6" class="note">not applicable: no tile set of this tier has the needed tile class</td></tr>'; return; }
+        var d = p.medianGivens === null ? null : p.medianGivens - base.median;
+        var rate = p.successes + '/' + p.attempts;
+        h += '<tr><td>' + esc(p.name) + '</td><td class="' + (p.successes === 0 ? 'bad' : p.successes === p.attempts ? 'good' : 'warn') + '">' + rate + '</td><td class="num">' + fmt(p.medianGivens) + '</td><td class="num ' + (d === null ? '' : d > 0 ? 'bad' : d < 0 ? 'good' : '') + '">' + (d === null ? '-' : (d > 0 ? '+' : '') + fmt(d)) + '</td><td class="num">' + base.median + ' (' + base.min + '-' + base.max + ')</td><td>' + esc(rules(p.rulesUsed)) + '</td><td class="num">' + p.medianMs + '</td></tr>';
+      });
+      h += '</tbody></table></div><div class="cards">';
+      T.patterns.forEach(function (p) {
+        if (p.na) return;
+        h += '<div class="card"><h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.desc) + '</div>';
+        var per = p.perSet.filter(function (s) { return s.applicable; }).map(function (s) { return esc(s.set) + ' ' + s.ok + '/' + s.n; }).join(', ');
+        h += '<div class="stat">Success <b>' + p.successes + '/' + p.attempts + '</b>' + (p.medianGivens !== null ? ' &middot; median givens <b>' + fmt(p.medianGivens) + '</b> (baseline ' + base.median + ')' : '') + '<br><span class="note">' + per + '</span></div>';
+        if (!p.successes) {
+          h += p.reasons.map(function (r) { return '<div class="why">' + r.n + 'x ' + esc(r.r) + '</div>'; }).join('');
+        } else {
+          if (p.successes < p.attempts && p.reasons.length) h += '<div class="why">Failures: ' + esc(p.reasons[0].r) + ' (' + p.reasons[0].n + 'x)</div>';
+          h += '<div class="boards">';
+          p.examples.forEach(function (ex) {
+            var extra = '';
+            if (ex.extra) {
+              if (ex.extra.connected !== undefined) extra += ' &middot; outline ' + (ex.extra.connected ? 'one network' : ex.extra.components + ' networks');
+              if (ex.extra.tile !== undefined) extra += ' &middot; tile ' + ex.extra.tile;
+              if (ex.extra.components !== undefined && ex.extra.connected === undefined) extra += ' &middot; ' + ex.extra.components + ' networks, largest ' + ex.extra.largest;
+            }
+            h += '<div class="board"><button class="btn" type="button" data-sol>Show solution</button>' + board(ex, T.size) + '<div class="cap">' + glyphs(ex.set) + '<br>' + ex.givens + ' givens &middot; seed ' + esc(ex.seed) + extra + '</div></div>';
+          });
+          h += '</div>';
+        }
+        h += '</div>';
+      });
+      h += '</div>';
+      sec.innerHTML = h;
+      host.appendChild(sec);
+    });
+  }
+
+  function select(id) {
+    document.querySelectorAll('section.tier').forEach(function (s) { s.classList.toggle('on', s.id === 'tier-' + id); });
+    document.querySelectorAll('.tab').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === id ? 'true' : 'false'); });
+    try { localStorage.setItem('pgTier', id); } catch (e) {}
+  }
+  function setBoard(el, on) {
+    el.classList.toggle('show', on);
+    var b = el.querySelector('[data-sol]'); if (b) b.textContent = on ? 'Hide solution' : 'Show solution';
+  }
+
+  render();
+  var first = 'easy';
+  try { first = localStorage.getItem('pgTier') || 'easy'; } catch (e) {}
+  if (!D.tiers[first]) first = 'easy';
+  select(first);
+  document.getElementById('tabs').addEventListener('click', function (e) { var t = e.target.closest('.tab'); if (t) select(t.dataset.t); });
+  document.getElementById('tiers').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-sol]'); if (!b) return;
+    var bd = b.closest('.board'); setBoard(bd, !bd.classList.contains('show'));
+  });
+  document.getElementById('showSol').addEventListener('change', function (e) {
+    document.querySelectorAll('.board').forEach(function (b) { setBoard(b, e.target.checked); });
+  });
+})();
+</script>
