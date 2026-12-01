@@ -39,7 +39,7 @@ ul { padding-left: 20px; margin: 6px 0; }
 label.toggle { display: flex; gap: 6px; align-items: center; cursor: pointer; font-size: 0.95rem; }
 .scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
 table { border-collapse: collapse; width: 100%; font-size: 0.85rem; min-width: 640px; }
-th, td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th, td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--card); }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr.base td { background: var(--tab-bg); font-weight: 500; }
@@ -74,7 +74,7 @@ section.tier { display: none; } section.tier.on { display: block; }
 <div class="wrap">
   <h1>Pipedoku Given Patterns</h1>
   <p>A prototype for picking which pattern of given tiles still makes a valid puzzle, and what each pattern costs in givens compared with today's unconstrained generator (baseline).</p>
-  <p>A puzzle counts as valid for a tier when: the solution has no translation symmetry; the tier's grader rules solve it with no guessing; it has at least the tier's minimum number of givens; and an independent solver finds exactly one solution. Every board shown passed all of these, plus its own pattern check, re-run from scratch. Each pattern got <span id="att"></span> attempts per tier, spread over the tier's tile sets, each with a fixed seed.</p>
+  <p>A puzzle counts as valid for a tier when: the solution has no translation symmetry; the tier's grader rules solve it with no guessing; it has at least the tier's minimum number of givens; and an independent solver finds exactly one solution. Every board shown passed all of these, plus its own pattern check, re-run from scratch. A result is viable when it has at most the tier's cap on givens (about today's baseline median plus 2). Per tier, <span id="att"></span> random solutions are drawn, spread evenly over the tile sets, and every applicable pattern is run on each of the same solutions with <span id="pas"></span> removal passes in random orders (fewest givens kept).</p>
   <div class="bar">
     <label class="toggle"><input type="checkbox" id="showSol"> Show solutions</label>
     <div class="tabs" role="tablist" id="tabs"></div>
@@ -128,10 +128,12 @@ section.tier { display: none; } section.tier.on { display: block; }
   function fmt(x) { return x === null || x === undefined ? '-' : (Math.round(x * 10) / 10).toString(); }
   function rules(r) { var e = Object.keys(r || {}).map(function (k) { return k + ' ' + r[k]; }); return e.length ? e.join(', ') : '-'; }
 
+  function pct(a, b) { return b ? Math.round(100 * a / b) + '%' : '-'; }
   function render() {
-    document.getElementById('att').textContent = D.meta.attempts;
+    document.getElementById('att').textContent = D.meta.solutions;
+    document.getElementById('pas').textContent = D.meta.passes;
     var tabs = document.getElementById('tabs'), host = document.getElementById('tiers');
-    TIERS.forEach(function (id, ti) {
+    TIERS.forEach(function (id) {
       var T = D.tiers[id];
       if (!T) return;
       var b = document.createElement('button');
@@ -139,34 +141,41 @@ section.tier { display: none; } section.tier.on { display: block; }
       b.dataset.t = id;
       tabs.appendChild(b);
       var sec = document.createElement('section'); sec.className = 'tier'; sec.id = 'tier-' + id;
-      var base = T.baseline;
-      var h = '<h2>' + id[0].toUpperCase() + id.slice(1) + ': ' + T.size + 'x' + T.size + ', minimum ' + T.minGivens + ' givens, rules ' + esc(T.rules.join(', ')) + '</h2>';
-      h += '<p>Baseline (today\'s generator, ' + base.n + ' puzzles): median <b>' + base.median + '</b> givens, range ' + base.min + '-' + base.max + '. Tile sets: ' + T.sets.map(esc).join(' | ') + '.</p>';
-      h += '<div class="scroll"><table><thead><tr><th>Pattern</th><th>Success</th><th>Median givens</th><th>vs baseline median</th><th>Baseline (median, range)</th><th>Rules used (total)</th><th>Median ms</th></tr></thead><tbody>';
+      var base = T.baseline, S = T.summary;
+      var h = '<h2>' + id[0].toUpperCase() + id.slice(1) + ': ' + T.size + 'x' + T.size + ', minimum ' + T.minGivens + ' givens, viable means at most <b>' + T.cap + '</b> givens</h2>';
+      h += '<p>Baseline (today\'s generator, ' + base.n + ' puzzles): median <b>' + base.median + '</b> givens, range ' + base.min + '-' + base.max + '; <b>' + Math.round(base.underCap * 100) + '%</b> are at or under the cap. Over the ' + S.solutions + ' solutions: <b>' + Math.round(S.anyViable * 100) + '%</b> have at least one viable pattern, and a pattern picked at random from the applicable ones is viable <b>' + Math.round(S.randomViable * 100) + '%</b> of the time.</p>';
+      h += '<div class="scroll"><table><thead><tr><th>Pattern</th><th>Viable</th>' + T.sets.map(function (s) { return '<th>' + esc(s) + '</th>'; }).join('') + '<th>Median givens (viable)</th><th>Solves at all</th><th>Median givens (any)</th><th>Rules used</th><th>Mean ms</th></tr></thead><tbody>';
+      h += '<tr class="base"><td>baseline (unconstrained)</td><td>' + Math.round(base.underCap * 100) + '%</td>' + T.sets.map(function () { return '<td></td>'; }).join('') + '<td class="num">' + base.median + '</td><td></td><td class="num">' + base.median + ' (' + base.min + '-' + base.max + ')</td><td></td><td></td></tr>';
       T.patterns.forEach(function (p) {
-        if (p.na) { h += '<tr><td>' + esc(p.name) + '</td><td colspan="6" class="note">not applicable: no tile set of this tier has the needed tile class</td></tr>'; return; }
-        var d = p.medianGivens === null ? null : p.medianGivens - base.median;
-        var rate = p.successes + '/' + p.attempts;
-        h += '<tr><td>' + esc(p.name) + '</td><td class="' + (p.successes === 0 ? 'bad' : p.successes === p.attempts ? 'good' : 'warn') + '">' + rate + '</td><td class="num">' + fmt(p.medianGivens) + '</td><td class="num ' + (d === null ? '' : d > 0 ? 'bad' : d < 0 ? 'good' : '') + '">' + (d === null ? '-' : (d > 0 ? '+' : '') + fmt(d)) + '</td><td class="num">' + base.median + ' (' + base.min + '-' + base.max + ')</td><td>' + esc(rules(p.rulesUsed)) + '</td><td class="num">' + p.medianMs + '</td></tr>';
+        if (p.na) { h += '<tr><td>' + esc(p.name) + '</td><td colspan="' + (T.sets.length + 6) + '" class="note">not applicable: no tile set of this tier has the needed tile class</td></tr>'; return; }
+        var cls = p.viable === 0 ? 'bad' : p.viable === p.n ? 'good' : 'warn';
+        h += '<tr><td>' + esc(p.name) + '</td><td class="' + cls + '">' + p.viable + '/' + p.n + ' (' + pct(p.viable, p.n) + ')</td>' + p.perSet.map(function (s) { return '<td class="num ' + (s.n === 0 ? 'note' : s.viable === 0 ? 'bad' : s.viable === s.n ? 'good' : 'warn') + '">' + (s.n ? s.viable + '/' + s.n : 'n/a') + '</td>'; }).join('') + '<td class="num">' + fmt(p.medianViable) + '</td><td class="num">' + p.successAny + '/' + p.n + '</td><td class="num">' + fmt(p.medianAny) + '</td><td>' + esc(rules(p.rulesUsed)) + '</td><td class="num">' + p.meanMs + '</td></tr>';
       });
-      h += '</tbody></table></div><div class="cards">';
+      h += '</tbody></table></div>';
+      var d3 = T.patterns.filter(function (p) { return p.id === 'D3' && !p.na; })[0];
+      if (d3) {
+        h += '<h2>Whole pipes (D3) by tile set</h2><p>Pieces are the connected pipe networks of the solution. Fewer, larger pieces mean fewer removable units, so more givens survive.</p><div class="scroll"><table><thead><tr><th>Tile set</th><th>Viable</th><th>Median givens (viable)</th><th>Median givens (any)</th><th>Median pieces</th><th>Median piece size</th><th>Median largest piece</th></tr></thead><tbody>';
+        d3.perSet.forEach(function (s) {
+          h += '<tr><td>' + esc(s.set) + '</td><td class="num">' + s.viable + '/' + s.n + '</td><td class="num">' + fmt(s.medianViable) + '</td><td class="num">' + fmt(s.medianAny) + '</td><td class="num">' + fmt(s.info.pieces) + '</td><td class="num">' + fmt(s.info.medianSize) + '</td><td class="num">' + fmt(s.info.largest) + '</td></tr>';
+        });
+        h += '</tbody></table></div>';
+      }
+      if (T.d1b) h += '<p class="note">D1b search: ' + T.d1b.solutions + ' solutions; quick reject fired ' + T.d1b.quickReject + ' times; the build step found no solved outline ' + T.d1b.buildFail + ' times.</p>';
+      h += '<div class="cards">';
       T.patterns.forEach(function (p) {
         if (p.na) return;
         h += '<div class="card"><h3>' + esc(p.name) + '</h3><div class="note">' + esc(p.desc) + '</div>';
-        var per = p.perSet.filter(function (s) { return s.applicable; }).map(function (s) { return esc(s.set) + ' ' + s.ok + '/' + s.n; }).join(', ');
-        h += '<div class="stat">Success <b>' + p.successes + '/' + p.attempts + '</b>' + (p.medianGivens !== null ? ' &middot; median givens <b>' + fmt(p.medianGivens) + '</b> (baseline ' + base.median + ')' : '') + '<br><span class="note">' + per + '</span></div>';
-        if (!p.successes) {
+        h += '<div class="stat">Viable (at most ' + T.cap + ' givens) <b>' + p.viable + '/' + p.n + '</b>' + (p.medianViable !== null ? ' &middot; median givens <b>' + fmt(p.medianViable) + '</b> (baseline ' + base.median + ')' : '') + '<br><span class="note">' + p.perSet.filter(function (s) { return s.n; }).map(function (s) { return esc(s.set) + ' ' + s.viable + '/' + s.n; }).join(', ') + '</span></div>';
+        if (!p.examples.length) {
+          h += '<div class="why">No viable example.' + (p.bestSeen !== null ? ' Fewest givens seen: ' + p.bestSeen + '.' : '') + '</div>';
           h += p.reasons.map(function (r) { return '<div class="why">' + r.n + 'x ' + esc(r.r) + '</div>'; }).join('');
         } else {
-          if (p.successes < p.attempts && p.reasons.length) h += '<div class="why">Failures: ' + esc(p.reasons[0].r) + ' (' + p.reasons[0].n + 'x)</div>';
           h += '<div class="boards">';
           p.examples.forEach(function (ex) {
             var extra = '';
             if (ex.extra) {
-              if (ex.extra.connected !== undefined) extra += ' &middot; outline ' + (ex.extra.connected ? 'one network' : ex.extra.components + ' networks');
-              if (ex.extra.corners !== undefined) extra += ' &middot; loop: ' + ex.extra.corners + ' corners, ' + ex.extra.straights + ' straights, ' + ex.extra.crosses + ' crossings';
-              if (ex.extra.tile !== undefined) extra += ' &middot; tile ' + ex.extra.tile;
-              if (ex.extra.components !== undefined && ex.extra.connected === undefined) extra += ' &middot; ' + ex.extra.components + ' networks, largest ' + ex.extra.largest;
+              if (ex.extra.pieces !== undefined) extra += ' &middot; ' + ex.extra.pieces + ' pieces';
+              if (ex.extra.components !== undefined) extra += ' &middot; ' + ex.extra.components + ' networks, largest ' + ex.extra.largest;
             }
             h += '<div class="board"><button class="btn" type="button" data-sol>Show solution</button>' + board(ex, T.size) + '<div class="cap">' + glyphs(ex.set) + '<br>' + ex.givens + ' givens &middot; seed ' + esc(ex.seed) + extra + '</div></div>';
           });
