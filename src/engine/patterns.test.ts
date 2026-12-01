@@ -98,10 +98,6 @@ describe('allowed-cell patterns', () => {
     expect(holds('x', n, b, at(n, [0, 0], [1, 2], [2, 2], [3, 0]))).toBe(true);
     expect(holds('x', n, b, at(n, [0, 1]))).toBe(false);
   });
-  it('checkerboard', () => {
-    expect(holds('checkerboard', n, b, at(n, [0, 0], [1, 1], [0, 2], [3, 1]))).toBe(true);
-    expect(holds('checkerboard', n, b, at(n, [0, 0], [0, 1]))).toBe(false);
-  });
 
   // Tiles by index: 0 stub (N), 1 L (N+E), 2 straight, 3 cross.
   const mixed: Tile[] = [N, N | E, N | S, 15, 0, E, S | W, E | W, W, N | W, 0, 15, N | S, S, E, N | E];

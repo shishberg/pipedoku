@@ -352,7 +352,6 @@ export const PATTERNS: readonly Pattern[] = [
   symmetry('d4'),
   regionPattern('frame', (r, c, n) => r === 0 || c === 0 || r === n - 1 || c === n - 1),
   regionPattern('x', (r, c, n) => r === c || r + c === n - 1),
-  regionPattern('checkerboard', (r, c) => (r + c) % 2 === 0),
   classPattern('colour-stub', ['stub'], true),
   classPattern('colour-straight', ['straight'], true),
   classPattern('colour-L', ['L'], true),
