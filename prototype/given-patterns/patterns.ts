@@ -227,11 +227,13 @@ const closedOutline: Pattern = {
   check: closedHolds,
 };
 
+export const D3_STATS: Record<string, { solutions: number; reject: number; searchNeeded: number; searchOk: number }> = {};
+
 const wholePipes: Pattern = {
   id: 'D3',
   group: 'D',
   name: 'D3 whole pipes',
-  desc: "Every given's arms lead only to other givens: the givens are a union of complete connected pipe networks of the solution. Whole networks are removed greedily.",
+  desc: "Every given's arms lead only to other givens: the givens are a union of complete connected pipe networks of the solution. Networks bigger than the cap are discarded, then whole networks are removed greedily.",
   run: (ctx, sol) => {
     const n = ctx.size;
     const parent = Array.from({ length: n * n }, (_, i) => i);
@@ -242,13 +244,59 @@ const wholePipes: Pattern = {
         if (hasArm(sol[i]!, 1)) parent[find(i)] = find(r * n + ((c + 1) % n));
         if (hasArm(sol[i]!, 2)) parent[find(i)] = find(((r + 1) % n) * n + c);
       }
-    const comps = new Map<number, number[]>();
-    for (let i = 0; i < n * n; i++) comps.set(find(i), [...(comps.get(find(i)) ?? []), i]);
-    const sizes = [...comps.values()].map((c) => c.length).sort((a, b) => a - b);
+    const all2 = new Map<number, number[]>();
+    for (let i = 0; i < n * n; i++) all2.set(find(i), [...(all2.get(find(i)) ?? []), i]);
+    const sizes = [...all2.values()].map((c) => c.length).sort((a, b) => a - b);
     const med = sizes.length % 2 ? sizes[sizes.length >> 1]! : (sizes[sizes.length / 2 - 1]! + sizes[sizes.length / 2]!) / 2;
-    const info = { pieces: comps.size, medianSize: med, largest: sizes.at(-1)! };
-    const out = greedyBest(ctx, sol, all(n), [...comps.values()], info);
-    return out.ok ? { ...out, extra: { components: comps.size, largest: sizes.at(-1) } } : out;
+    const info = { pieces: all2.size, medianSize: med, largest: sizes.at(-1)! };
+    const key = `${ctx.tier}|${[...new Set(ctx.classes)].join('+')}`;
+    const st = (D3_STATS[key] ??= { solutions: 0, reject: 0, searchNeeded: 0, searchOk: 0 });
+    st.solutions++;
+    // 2. Components bigger than the cap can never be in a viable set.
+    const comps = [...all2.values()].filter((c) => c.length <= ctx.cap);
+    const union = comps.flat();
+    // 3. One feasibility check on the union of what is left.
+    const probe: (Tile | null)[] = new Array(n * n).fill(null);
+    for (const i of union) probe[i] = sol[i]!;
+    if (union.length < ctx.minGivens || !solves(ctx, probe).solved) {
+      st.reject++;
+      return fail(`the networks of at most ${ctx.cap} cells (${union.length} cells) do not solve`, info);
+    }
+    // 4. Greedy removal of whole components over the passes.
+    const out = greedyBest(ctx, sol, union, comps, info);
+    const total = out.ok ? countGivens(out.givens) : Infinity;
+    if (out.ok && total <= ctx.cap) return { ...out, extra: { components: all2.size, largest: sizes.at(-1) } };
+    // Over the cap: sample subsets whose size sum lies in [min, cap], try the smallest first (at most 300 grades).
+    st.searchNeeded++;
+    const seen = new Set<string>();
+    const cands: { idx: number[]; sum: number }[] = [];
+    for (let t = 0; t < 4000; t++) {
+      const target = ctx.minGivens + ctx.rng.int(ctx.cap - ctx.minGivens + 1);
+      const idx: number[] = [];
+      let sum = 0;
+      for (const k of ctx.rng.shuffle(comps.map((_, i) => i))) {
+        if (sum + comps[k]!.length <= target) {
+          idx.push(k);
+          sum += comps[k]!.length;
+        }
+      }
+      if (sum < ctx.minGivens) continue;
+      idx.sort((a, b) => a - b);
+      const key2 = idx.join(',');
+      if (seen.has(key2)) continue;
+      seen.add(key2);
+      cands.push({ idx, sum });
+    }
+    cands.sort((a, b) => a.sum - b.sum);
+    for (const cand of cands.slice(0, 300)) {
+      const g: (Tile | null)[] = new Array(n * n).fill(null);
+      for (const k of cand.idx) for (const i of comps[k]!) g[i] = sol[i]!;
+      if (solves(ctx, g).solved) {
+        st.searchOk++;
+        return { ok: true, givens: g, solution: sol, extra: { components: all2.size, largest: sizes.at(-1) }, info };
+      }
+    }
+    return out.ok ? { ...out, extra: { components: all2.size, largest: sizes.at(-1) } } : out;
   },
   check: (p) => {
     const n = p.size;

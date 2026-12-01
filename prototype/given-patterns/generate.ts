@@ -7,7 +7,7 @@ import { createRng } from '../../src/engine/rng';
 import { TIERS, TIER_IDS, tierTileSets, type TierId } from '../../src/engine/tiers';
 import { tileClass, type Tile, type TileClass } from '../../src/engine/tiles';
 import { countGivens, median, verify, type Ctx, type Info, type Puzzle } from './core';
-import { D1B_STATS, PATTERNS, holds } from './patterns';
+import { D1B_STATS, D3_STATS, PATTERNS, holds } from './patterns';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const K = Number(process.env.K ?? 40);
@@ -15,7 +15,9 @@ const PASSES = Number(process.env.PASSES ?? 5);
 const BASE = Number(process.env.BASE ?? 40);
 const PAT = process.env.PAT ? new RegExp(process.env.PAT) : null;
 const ONLY_TIERS = process.env.TIERS ? process.env.TIERS.split(',') : null;
-const CAP: Record<TierId, number> = { easy: 16, medium: 8, hard: 11, expert: 13 };
+const BASE_CAP: Record<TierId, number> = { easy: 16, medium: 8, hard: 11, expert: 13 };
+const BONUS = Number(process.env.BONUS ?? 0);
+const CAP: Record<TierId, number> = { easy: BASE_CAP.easy + BONUS, medium: BASE_CAP.medium + BONUS, hard: BASE_CAP.hard + BONUS, expert: BASE_CAP.expert + BONUS };
 
 const enc = (t: readonly (Tile | null)[]): string => t.map((v) => (v === null ? '.' : v.toString(16))).join('');
 const classesOf = (tiles: Tile[]): TileClass[] => [...new Set(tiles.map(tileClass))];
@@ -122,6 +124,8 @@ for (const tier of TIER_IDS as readonly TierId[]) {
         viable: rs.filter((r) => r.viable).length,
         medianViable: rs.some((r) => r.viable) ? median(rs.filter((r) => r.viable).map((r) => r.givens)) : null,
         medianAny: rs.some((r) => r.ok) ? median(rs.filter((r) => r.ok).map((r) => r.givens)) : null,
+        within: [0, 1, 2, 3, 4].map((j) => rs.filter((r) => r.ok && r.givens <= BASE_CAP[tier] + j).length),
+        minAny: rs.some((r) => r.ok) ? Math.min(...rs.filter((r) => r.ok).map((r) => r.givens)) : null,
         info,
       };
     });
@@ -162,8 +166,10 @@ for (const tier of TIER_IDS as readonly TierId[]) {
     randomViable: applicableCounts.reduce((a, p) => a + p.viable / p.applicable, 0) / K,
   };
   console.log(`[${tier}] solutions with at least one viable pattern ${(summary.anyViable * 100).toFixed(0)}%, random applicable pattern viable ${(summary.randomViable * 100).toFixed(0)}%`);
+  const d3stats = Object.fromEntries(Object.entries(D3_STATS).filter(([k]) => k.startsWith(`${tier}|`)).map(([k, v]) => [k.slice(tier.length + 1), v]));
+  if (Object.keys(d3stats).length) console.log(`[${tier}] D3 stats`, JSON.stringify(d3stats));
   if (D1B_STATS[tier]) console.log(`[${tier}] D1b stats`, JSON.stringify(D1B_STATS[tier]));
-  (data.tiers as Record<string, unknown>)[tier] = { size: spec.size, minGivens: spec.minGivens, cap, rules: spec.rules, sets: setNames, baseline, summary, d1b: D1B_STATS[tier] ?? null, patterns };
+  (data.tiers as Record<string, unknown>)[tier] = { size: spec.size, minGivens: spec.minGivens, cap, rules: spec.rules, sets: setNames, baseline, summary, d1b: D1B_STATS[tier] ?? null, d3: d3stats, patterns };
 }
 
 data.meta = { solutions: K, passes: PASSES, baseline: BASE, seconds: Math.round((Date.now() - t0) / 1000) };
