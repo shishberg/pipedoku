@@ -164,6 +164,7 @@ section.tier { display: none; } section.tier.on { display: block; }
             var extra = '';
             if (ex.extra) {
               if (ex.extra.connected !== undefined) extra += ' &middot; outline ' + (ex.extra.connected ? 'one network' : ex.extra.components + ' networks');
+              if (ex.extra.corners !== undefined) extra += ' &middot; loop: ' + ex.extra.corners + ' corners, ' + ex.extra.straights + ' straights, ' + ex.extra.crosses + ' crossings';
               if (ex.extra.tile !== undefined) extra += ' &middot; tile ' + ex.extra.tile;
               if (ex.extra.components !== undefined && ex.extra.connected === undefined) extra += ' &middot; ' + ex.extra.components + ' networks, largest ' + ex.extra.largest;
             }

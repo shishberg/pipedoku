@@ -230,6 +230,316 @@ const outline: Pattern = {
   },
 };
 
+/** Next given from i in direction d without wrapping, or -1 at the board edge. */
+function nextGivenNoWrap(g: ArrayLike<number>, n: number, i: number, d: Dir): number {
+  const r = Math.floor(i / n);
+  const c = i % n;
+  const dr = d === 0 ? -1 : d === 2 ? 1 : 0;
+  const dc = d === 1 ? 1 : d === 3 ? -1 : 0;
+  for (let rr = r + dr, cc = c + dc; rr >= 0 && rr < n && cc >= 0 && cc < n; rr += dr, cc += dc) if (g[rr * n + cc]) return rr * n + cc;
+  return -1;
+}
+
+/** (given, direction) pairs breaking the closed-outline rule: a neighbour given needs a joining pipe, the board edge needs no arm. */
+function closedViolations(sol: readonly Tile[], n: number, g: ArrayLike<number>): number {
+  let v = 0;
+  for (let i = 0; i < n * n; i++) {
+    if (!g[i]) continue;
+    for (const d of FOUR) {
+      const j = nextGivenNoWrap(g, n, i, d);
+      if (j < 0) {
+        if (hasArm(sol[i]!, d)) v++;
+      } else if (!hasArm(sol[i]!, d) || !hasArm(sol[j]!, ((d + 2) & 3) as Dir)) v++;
+    }
+  }
+  return v;
+}
+
+/** From-scratch check: walk every row and column as an ordered list of givens. */
+function closedHolds(p: Puzzle): boolean {
+  const n = p.size;
+  const lines: { cells: number[]; a: Dir; b: Dir }[] = [];
+  for (let r = 0; r < n; r++) lines.push({ cells: Array.from({ length: n }, (_, c) => r * n + c), a: 1, b: 3 });
+  for (let c = 0; c < n; c++) lines.push({ cells: Array.from({ length: n }, (_, r) => r * n + c), a: 2, b: 0 });
+  for (const { cells, a, b } of lines) {
+    const gs = cells.filter((i) => p.givens[i] !== null);
+    for (let k = 0; k < gs.length; k++) {
+      const t = p.solution[gs[k]!]!;
+      if (k === 0 ? hasArm(t, b) : !(hasArm(t, b) && hasArm(p.solution[gs[k - 1]!]!, a))) return false;
+      if (k === gs.length - 1 ? hasArm(t, a) : !hasArm(t, a)) return false;
+    }
+  }
+  return true;
+}
+
+const ITERS_D1B = Number(process.env.D1B_ITERS ?? 12000);
+
+const closedOutline: Pattern = {
+  id: 'D1b',
+  group: 'D',
+  name: 'D1b closed outline',
+  desc: 'Stricter D1, no wrapping. In every row and column, consecutive givens are joined by a pipe, and the first and last given have no arm facing the board edge. A lone given has no arm along that line. The collapsed drawing has no loose ends.',
+  run: (ctx) =>
+    withDraws(ctx, 8, (sol) => {
+      const n = ctx.size;
+      const cells = n * n;
+      const g = new Uint8Array(cells).fill(1);
+      let count = cells;
+      let viol = closedViolations(sol, n, g);
+      const lambda = 1.2;
+      let energy = count + lambda * viol;
+      let best: Uint8Array | null = null;
+      let bestCount = cells + 1;
+      for (let it = 0; it < ITERS_D1B; it++) {
+        const T = 2 * Math.pow(0.05 / 2, it / ITERS_D1B);
+        let i = ctx.rng.int(cells);
+        if (ctx.rng.next() < 0.7) for (let k = 0; k < 40 && !g[i]; k++) i = ctx.rng.int(cells);
+        const removing = g[i] === 1;
+        if (removing && count - 1 < ctx.minGivens) continue;
+        g[i] = removing ? 0 : 1;
+        const nv = closedViolations(sol, n, g);
+        const nc = count + (removing ? -1 : 1);
+        const ne = nc + lambda * nv;
+        let accept = ne <= energy || ctx.rng.next() < Math.exp(-(ne - energy) / T);
+        if (accept && removing && !solves(ctx, toGivens(sol, g)).solved) accept = false;
+        if (!accept) {
+          g[i] = removing ? 1 : 0;
+          continue;
+        }
+        count = nc;
+        viol = nv;
+        energy = ne;
+        if (viol === 0 && count < bestCount && count < cells) {
+          bestCount = count;
+          best = g.slice();
+        }
+      }
+      if (!best) {
+        // Fallback: build random closed outlines directly. Scan row-major; each row and column is a small state machine
+        // (start -> open -> done) driven by the tile's arms, and a cell may join only if both its row and column accept it.
+        const hasW = (t: Tile): boolean => hasArm(t, 3);
+        for (let trial = 0; trial < ITERS_D1B / 6; trial++) {
+          const p = [0.6, 0.8, 0.9, 1][trial % 4]!;
+          const rs = new Uint8Array(n);
+          const cs = new Uint8Array(n);
+          const h = new Uint8Array(cells);
+          let hc = 0;
+          for (let i = 0; i < cells; i++) {
+            const r = Math.floor(i / n);
+            const c = i % n;
+            const t = sol[i]!;
+            const rowEnd = hasW(t) ? !hasArm(t, 1) : false;
+            const colEnd = hasArm(t, 0) ? !hasArm(t, 2) : false;
+            const rowOk = rs[r] === 0 ? !hasW(t) : rs[r] === 1 ? hasW(t) : false;
+            const colOk = cs[c] === 0 ? !hasArm(t, 0) : cs[c] === 1 ? hasArm(t, 0) : false;
+            if (!rowOk || !colOk || ctx.rng.next() > p) continue;
+            const rowClosing = rs[r] === 0 ? !hasArm(t, 1) : rowEnd;
+            const colClosing = cs[c] === 0 ? !hasArm(t, 2) : colEnd;
+            rs[r] = rowClosing ? 2 : 1;
+            cs[c] = colClosing ? 2 : 1;
+            h[i] = 1;
+            hc++;
+          }
+          if (hc < ctx.minGivens || hc >= cells || hc >= bestCount) continue;
+          if (closedViolations(sol, n, h) !== 0) continue;
+          if (solves(ctx, toGivens(sol, h)).solved) {
+            bestCount = hc;
+            best = h;
+          }
+        }
+      }
+      if (!best) return fail('no zero-violation closed outline found (SA, then random outline construction)');
+      const parent = Array.from({ length: cells }, (_, i) => i);
+      const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+      for (let i = 0; i < cells; i++) {
+        if (!best[i]) continue;
+        for (const d of [1, 2] as Dir[]) {
+          const j = nextGivenNoWrap(best, n, i, d);
+          if (j >= 0) parent[find(i)] = find(j);
+        }
+      }
+      const roots = new Set<number>();
+      for (let i = 0; i < cells; i++) if (best[i] && sol[i] !== 0) roots.add(find(i));
+      return { ok: true, givens: toGivens(sol, best), solution: sol, extra: { components: roots.size, connected: roots.size === 1 } };
+    }),
+  check: closedHolds,
+};
+
+interface LoopInfo {
+  ok: boolean;
+  corners: number;
+  straights: number;
+  crosses: number;
+  segments: number;
+}
+
+const BAD_LOOP: LoopInfo = { ok: false, corners: 0, straights: 0, crosses: 0, segments: 0 };
+const popArms = (t: Tile): number => [0, 1, 2, 3].filter((d) => hasArm(t, d as Dir)).length;
+
+/**
+ * D1c rule, checked from scratch on a set of given cells: each given's arms are exactly the directions whose ray (no wrap) hits
+ * another given; every given has 2 or 4 arms; and walking from any given (turn at an L, straight on at a straight or cross)
+ * returns to the start having used every arm of every given exactly once.
+ */
+function loopCheck(sol: readonly Tile[], n: number, g: ArrayLike<number>, relaxed = false): LoopInfo {
+  const cells: number[] = [];
+  for (let i = 0; i < n * n; i++) if (g[i]) cells.push(i);
+  if (!cells.length) return BAD_LOOP;
+  let arms = 0;
+  let corners = 0;
+  let straights = 0;
+  let crosses = 0;
+  for (const i of cells) {
+    const t = sol[i]!;
+    const k = popArms(t);
+    if (k !== 2 && k !== 4) return BAD_LOOP;
+    for (const d of FOUR) {
+      const j = nextGivenNoWrap(g, n, i, d);
+      if (relaxed) {
+        // an arm needs a given with the opposite arm; no arm may face the edge or a given whose arm points back
+        if (j < 0 ? hasArm(t, d) : hasArm(t, d) !== hasArm(sol[j]!, ((d + 2) & 3) as Dir)) return BAD_LOOP;
+      } else if ((j >= 0) !== hasArm(t, d)) return BAD_LOOP;
+    }
+    arms += k;
+    const cls = tileClass(t);
+    if (cls === 'L') corners++;
+    else if (cls === 'straight') straights++;
+    else crosses++;
+  }
+  const s = cells[0]!;
+  const d0 = FOUR.find((d) => hasArm(sol[s]!, d))!;
+  const used = new Set<number>();
+  let cur = s;
+  let d = d0;
+  let steps = 0;
+  do {
+    const out = cur * 4 + d;
+    const nb = nextGivenNoWrap(g, n, cur, d);
+    const inn = nb * 4 + ((d + 2) & 3);
+    if (used.has(out) || used.has(inn)) return BAD_LOOP;
+    used.add(out);
+    used.add(inn);
+    const t = sol[nb]!;
+    cur = nb;
+    if (popArms(t) === 4 || tileClass(t) === 'straight') continue;
+    d = FOUR.find((e) => hasArm(t, e) && e !== ((d + 2) & 3))!;
+    if (++steps > 4 * n * n) return BAD_LOOP;
+  } while (!(cur === s && d === d0));
+  return used.size === arms ? { ok: true, corners, straights, crosses, segments: arms / 2 } : BAD_LOOP;
+}
+
+export const D1C_STATS: Record<string, { trials: number; loops: number; solved: number }> = {};
+
+const makeLoop = (id: string, name: string, desc: string, relaxed: boolean): Pattern => ({
+  id,
+  group: 'D',
+  name,
+  desc,
+  run: (ctx) =>
+    withDraws(ctx, 6, (sol) => {
+      const n = ctx.size;
+      const cells = n * n;
+      const stat = (D1C_STATS[`${id}:${ctx.tier}`] ??= { trials: 0, loops: 0, solved: 0 });
+      const okTile = (t: Tile): boolean => popArms(t) === 2 || popArms(t) === 4;
+      const starts = all(n).filter((i) => okTile(sol[i]!));
+      if (!starts.length) return fail('no cell with 2 or 4 arms');
+      let best: Uint8Array | null = null;
+      let bestCount = cells;
+      let bestInfo: LoopInfo = BAD_LOOP;
+      for (let trial = 0; trial < 12000; trial++) {
+        stat.trials++;
+        const s = starts[ctx.rng.int(starts.length)]!;
+        const arms0 = FOUR.filter((d) => hasArm(sol[s]!, d));
+        const d0 = arms0[ctx.rng.int(arms0.length)]!;
+        const g = new Uint8Array(cells);
+        const visits = new Uint8Array(cells);
+        g[s] = 1;
+        visits[s] = 1;
+        let cur = s;
+        let d = d0;
+        let closed = false;
+        const minSteps = ctx.rng.next() < 0.5 ? 0 : 4 + ctx.rng.int(2 * n);
+        for (let step = 0; step < 3 * n && !closed; step++) {
+          const cand: number[] = [];
+          const dr = d === 0 ? -1 : d === 2 ? 1 : 0;
+          const dc = d === 1 ? 1 : d === 3 ? -1 : 0;
+          let r = Math.floor(cur / n) + dr;
+          let c = (cur % n) + dc;
+          for (; r >= 0 && r < n && c >= 0 && c < n; r += dr, c += dc) {
+            const t = r * n + c;
+            const tt = sol[t]!;
+            if (okTile(tt) && (t !== s || step + 1 >= minSteps) && hasArm(tt, ((d + 2) & 3) as Dir) && visits[t]! < (popArms(tt) === 4 ? 2 : 1 + (t === s ? 1 : 0))) cand.push(t);
+          }
+          if (!cand.length) break;
+          const t = cand[ctx.rng.int(cand.length)]!;
+          const tt = sol[t]!;
+          const back = ((d + 2) & 3) as Dir;
+          const nd = popArms(tt) === 4 || tileClass(tt) === 'straight' ? d : (FOUR.find((e) => hasArm(tt, e) && e !== back) as Dir);
+          g[t] = 1;
+          visits[t]!++;
+          cur = t;
+          d = nd;
+          if (cur === s && d === d0) closed = true;
+        }
+        if (!closed) continue;
+        let info = loopCheck(sol, n, g, relaxed);
+        if (!info.ok) continue;
+        stat.loops++;
+        // Add straights in the middle of sides while the rule keeps holding, until the puzzle solves and has enough givens.
+        let count = g.reduce((a, b) => a + b, 0);
+        let solved = solves(ctx, toGivens(sol, g)).solved;
+        if (!solved || count < ctx.minGivens) {
+          for (const i of ctx.rng.shuffle(all(n).filter((j) => !g[j] && okTile(sol[j]!)))) {
+            g[i] = 1;
+            const inf = loopCheck(sol, n, g, relaxed);
+            if (!inf.ok) {
+              g[i] = 0;
+              continue;
+            }
+            info = inf;
+            count++;
+            if (count >= ctx.minGivens && (solved = solves(ctx, toGivens(sol, g)).solved)) break;
+          }
+        }
+        if (!solved || count < ctx.minGivens || count >= cells) continue;
+        stat.solved++;
+        if (count < bestCount) {
+          bestCount = count;
+          best = g.slice();
+          bestInfo = info;
+        }
+      }
+      if (!best) return fail('no single loop that grades solved found (loops without enough givens, or none closed)');
+      return { ok: true, givens: toGivens(sol, best), solution: sol, extra: { corners: bestInfo.corners, straights: bestInfo.straights, crosses: bestInfo.crosses, segments: bestInfo.segments } };
+    }),
+  check: (p) => loopCheck(p.solution, p.size, Uint8Array.from(p.givens, (v) => (v === null ? 0 : 1)), relaxed).ok,
+});
+
+const closedLoop = makeLoop(
+  'D1c',
+  'D1c single loop',
+  'D1b plus: every given is an L, straight or cross, and the drawing is one closed loop (it may cross itself at a cross) that uses every arm once. Typically the corners of a rectilinear outline, with straights in the middle of sides.',
+  false,
+);
+const looseBase = makeLoop(
+  'D1d',
+  'D1d single loop, sides may face',
+  'Like D1c, but two givens may face each other blank to blank, so a hollow rectangle with side pieces is valid. An arm still needs a given with the matching arm, and no arm points at the board edge.',
+  true,
+);
+// D1c is a special case of D1d, so D1d also tries the strict search and keeps whichever puzzle has fewer givens.
+const looseLoop: Pattern = {
+  ...looseBase,
+  run: (ctx) => {
+    const a = looseBase.run(ctx);
+    const b = closedLoop.run(ctx);
+    if (!a.ok) return b.ok ? b : a;
+    if (!b.ok) return a;
+    const cnt = (o: typeof a): number => (o.ok ? o.givens.filter((v) => v !== null).length : 1e9);
+    return cnt(b) < cnt(a) ? b : a;
+  },
+};
+
 const subgrid: Pattern = {
   id: 'D2',
   group: 'D',
@@ -410,6 +720,9 @@ const D1_ = [
   singleTile,
   subsetPattern('C3', 'no direction information', 'Givens only on empty, cross and straight tiles, whose arms say nothing about which way they turn.', ['empty', 'cross', 'straight']),
   outline,
+  closedOutline,
+  closedLoop,
+  looseLoop,
   subgrid,
   wholePipes,
   isolated,

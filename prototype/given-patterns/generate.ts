@@ -7,7 +7,7 @@ import { createRng } from '../../src/engine/rng';
 import { TIERS, TIER_IDS, tierTileSets, type TierId } from '../../src/engine/tiers';
 import { tileClass, type Tile } from '../../src/engine/tiles';
 import { median, verify, type Ctx, type Puzzle } from './core';
-import { PATTERNS, holds } from './patterns';
+import { D1C_STATS, PATTERNS, holds } from './patterns';
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const ATTEMPTS = Number(process.env.ATTEMPTS ?? 12);
@@ -124,6 +124,7 @@ for (const tier of TIER_IDS as readonly TierId[]) {
     patterns.push(rec);
     console.log(`[${tier}] ${pat.id.padEnd(4)} ${okCount}/${attempts} median ${rec.medianGivens ?? '-'} (${((Date.now() - tp) / 1000).toFixed(1)}s, total ${((Date.now() - t0) / 1000).toFixed(0)}s)`);
   }
+  for (const k of Object.keys(D1C_STATS)) if (k.endsWith(`:${tier}`)) console.log(`[${tier}] loop stats ${k}`, JSON.stringify(D1C_STATS[k]));
   (data.tiers as Record<string, unknown>)[tier] = { size: spec.size, minGivens: spec.minGivens, rules: spec.rules, sets: setNames, baseline, patterns };
 }
 
