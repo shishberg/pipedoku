@@ -1,6 +1,7 @@
-import { canPlace, fixedWalls, initialBoard, modelOf, wallIndex } from '../src/engine/board';
+import { canPlace, fixedWalls, initialBoard, modelOf, nextWall, wallIndex } from '../src/engine/board';
 import { tileFits } from '../src/engine/fit';
 import type { Puzzle } from '../src/engine/generator';
+import type { Dir } from '../src/engine/tiles';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 
 export interface StoredPuzzle {
@@ -64,8 +65,11 @@ const wallsOf = (p: PuzzleShape, fixed: boolean): WallRef[] => {
   );
 };
 
-/** Walls of open cells that no given touches: clicking one changes both cells. */
-export const softWalls = (p: PuzzleShape): WallRef[] => wallsOf(p, false);
+/** True when a first click on a wall makes it a pipe. The puzzle's tile set can rule pipe out for a wall beside fixed walls, and then the click gives none. */
+const firstClickIsPipe = (p: PuzzleShape, w: WallRef): boolean => nextWall(asPuzzle(p), initialBoard(asPuzzle(p)), w.cell, w.dir as Dir) === 'pipe';
+
+/** Walls of open cells that no given touches, so clicking one changes both cells, and whose first click makes a pipe. */
+export const softWalls = (p: PuzzleShape): WallRef[] => wallsOf(p, false).filter((w) => firstClickIsPipe(p, w));
 /** Walls of open cells that a given fixes. */
 export const fixedWallsOf = (p: PuzzleShape): WallRef[] => wallsOf(p, true);
 export const fixedCount = (p: PuzzleShape, cell: number): number => fixedWallsOf(p).filter((w) => w.cell === cell).length;

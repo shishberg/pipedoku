@@ -26,7 +26,7 @@ Tile classes: empty, cross, stub, straight, L, T.
 
 The subset rule (k cells whose candidates add up to only k tiles, or k tiles that fit in only k cells) first appears in Expert. The probe rule (assume a tile, apply the basic rules, rule it out on contradiction) is not used by any tier, but stays in the grader.
 
-The generator draws the day's tile set from the seeded rng, then the solution. It then goes through the cells once in random order and removes each given if the grader, using only the tier's rules, still solves the puzzle without guessing. It stops at the tier's `minGivens`.
+The generator draws the day's tile set from the seeded rng, then the solution. Which givens it keeps depends on the version (see Daily puzzle).
 
 `pnpm bench` times generation, `difficulty` measures grader stalls, and `survey <size> <class+class>` counts solutions for a tile set (for example `pnpm survey 8 L+T`).
 
@@ -34,8 +34,18 @@ The generator draws the day's tile set from the seeded rng, then the solution. I
 
 - One puzzle per tier per day, with no archive. A shared link is the exception.
 - The seed is `pipedoku:v1:YYYY-MM-DD:<tier>`, using the browser's local date. Generation is deterministic (no `Math.random`, no time-based cutoffs) and runs in a Web Worker.
+- `engine/daily.ts` lists the generator versions with start dates. A date uses the latest version that starts on or before it, so a new version never changes an earlier day. Version 1 applies until 2026-12-01 and version 2 from 2026-12-02.
+- Version 1 goes through the cells once in random order and removes each given if the grader, using only the tier's rules, still solves the puzzle without guessing. It stops at the tier's `minGivens`.
+- Version 2 makes the givens follow a pattern, so the clues have a shape. It shuffles the patterns that fit the tile set and takes the first whose givens come within the tier's cap (easy 16, medium 8, hard 11, expert 13; whole pipes gets 3 more). If none does, it removes givens with no pattern and accepts the result, even over the cap.
+- A pattern starts from the largest set it allows. When that set does not solve, or has fewer than `minGivens` cells, the pattern fails at once, because more givens never make the grader do worse. Otherwise it removes givens (single cells, or whole groups such as orbits or pipe networks) in random order, and a removal is kept only while the tier's rules still solve the puzzle and `minGivens` remain. Most patterns try 5 removal orders and keep the fewest givens. Isolated tries 5 random starting sets with one order each. Closed outline builds a few valid sets, then does 5 removals from sets drawn from them.
+- Patterns (`engine/patterns.ts`, each with a predicate that checks a set of givens):
+  - Symmetry: the givens are a union of cell orbits under rotation by 180 or 90 degrees, a left-right mirror, a diagonal mirror, both mirrors, or all eight symmetries of the square. The tiles need not match.
+  - Allowed cells: the frame (outer rows and columns), the two diagonals, the checkerboard, or the tiles of one colour (one pattern per class in the set, and one for empty and cross together), or the tiles that say nothing about direction (empty, cross, straight).
+  - Isolated: no two givens touch orthogonally, with wrap. A second variant also forbids touching diagonally.
+  - Closed outline: without wrap, a given has an arm in a direction exactly when the next given that way is reached by it, so the pipes join consecutive givens in each row and column and none leaves the board. Whole connected pieces, and single cells that pass straight through, are removed.
+  - Whole pipes: every arm of a given leads to a given, so the givens are complete pipe networks of the solution. Networks larger than the cap are left out, and the rest are removed whole. If the result is over the cap, a bounded search tries unions of networks.
 - The generator rejects solutions that map onto themselves under a toroidal translation, and draws again.
-- localStorage keeps the current puzzle (givens, solution, tile set) and the walls per date and tier, so a generator change cannot alter today's puzzle. Entries for other dates are pruned. The last selected tier is remembered.
+- localStorage keeps the current puzzle (givens, solution, tile set) and the walls per date and tier, so a generator change cannot alter a puzzle already started. Entries for other dates are pruned. The last selected tier is remembered.
 
 ### Shared links
 
@@ -62,7 +72,7 @@ The only text is the title, the tier labels, the share menu's two item labels an
 
 ## Code layout
 
-- `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, generator, board (walls and the placement rule), validate, fit, hotbarOrder.
+- `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, generator, daily (versions), patterns, board (walls and the placement rule), validate, fit, hotbarOrder.
 - `src/game/` holds game state, storage and share codes; `src/components/` the Vue UI.
 - Shared components and theme tokens are in `src/ui/`.
 - Tests: Vitest for the engine and components, Playwright for end-to-end.
