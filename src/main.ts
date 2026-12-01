@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 
-createApp(App).mount('#app');
+const props = import.meta.env.DEV ? { today: (await import('./devDate')).devDate() } : {};
+createApp(App, props).mount('#app');
