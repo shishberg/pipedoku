@@ -1,5 +1,6 @@
 import { allCells, dropIfSolved, givensOf, removeBest, REMOVAL_ORDERS, solves, type SearchContext } from './removal';
 import { E, N, S, W, hasArm, opposite, rotate, tileClass, type Dir, type Tile, type TileClass } from './tiles';
+import type { TierId } from './tiers';
 
 /**
  * A rule the givens of a daily puzzle follow, so that the clues have a shape the player can see.
@@ -11,6 +12,8 @@ export interface Pattern {
   capBonus: number;
   /** Whether the pattern can work on a tile set with these tile classes. */
   applies(classes: readonly TileClass[]): boolean;
+  /** The tiers the generator may use it on. Every tier when absent. */
+  tiers?: readonly TierId[];
   /** Whether the givens follow the rule. */
   holds(size: number, solution: readonly Tile[], givens: readonly (Tile | null)[]): boolean;
   /** Cells of a given set that follows the rule and that the grader solves, or null when the search found none. May leave more than `ctx.cap` givens. */
@@ -346,9 +349,10 @@ const wholePipes: Pattern = {
 /**
  * Pipes point at the centre (`turns` 0) or away from it (`turns` 2). The centre band is the middle row and column, or the middle two of an even grid.
  * Quadrants and arms are numbered clockwise from the upper left and left arm, and each allows its tiles turned that many quarter turns.
+ * Not used on easy: so few cells qualify that easy's minimum givens are almost never reached.
  */
 function radial(id: string, turns: number): Pattern {
-  return allowedCells(id, always, (n, solution, i) => {
+  const allowed = allowedCells(id, always, (n, solution, i) => {
     const lo = (n - 1) >> 1;
     const hi = n >> 1;
     const r = Math.floor(i / n);
@@ -361,6 +365,7 @@ function radial(id: string, turns: number): Pattern {
     const base = rowBand || colBand ? [E, N | E | S, E | W] : [E | S];
     return base.some((b) => rotate(b, k + turns) === t);
   });
+  return { ...allowed, tiers: ['medium', 'hard', 'expert'] };
 }
 
 export const PATTERNS: readonly Pattern[] = [
