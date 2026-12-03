@@ -391,7 +391,7 @@ function radialAllowed(n: number, sol: readonly Tile[], i: number, turns: number
   const t = sol[i]!;
   if (rowBand && colBand) return [0, 15, N | S, E | W].includes(t);
   const k = rowBand ? (c < lo ? 0 : 2) : colBand ? (r < lo ? 1 : 3) : r < lo ? (c < lo ? 0 : 1) : c > hi ? 2 : 3;
-  const base = rowBand || colBand ? [E, N | E | S, N | S, E | W] : [E | S];
+  const base = rowBand || colBand ? [E, N | E | S, E | W] : [E | S];
   return base.some((b) => rotate(b, k + turns) === t);
 }
 
