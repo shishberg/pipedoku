@@ -363,3 +363,8 @@ export const PATTERNS: readonly Pattern[] = [
   closedOutline,
   wholePipes,
 ];
+
+/** Patterns v3 leaves out: their givens look like random scattering. */
+export const DROPPED_IN_V3: readonly string[] = ['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal'];
+
+export const PATTERNS_V3: readonly Pattern[] = PATTERNS.filter((p) => !DROPPED_IN_V3.includes(p.id));

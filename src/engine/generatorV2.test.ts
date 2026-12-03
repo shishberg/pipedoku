@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { asymmetricSolution, dailySeed, tileSetFor } from './generator';
-import { CAPS, generateV2, patternCap } from './generatorV2';
+import { CAPS, generateV2, generateV3, patternCap, type Generated } from './generatorV2';
 import { grade } from './grader';
-import { PATTERNS } from './patterns';
+import { DROPPED_IN_V3, PATTERNS, PATTERNS_V3, type Pattern } from './patterns';
 import { givensOf } from './removal';
 import { createRng } from './rng';
 import { countSolutions } from './solver';
@@ -12,6 +12,39 @@ import { tileClass } from './tiles';
 
 /** Seeds per tier: the larger grids take longer to generate. */
 const SEEDS: Record<TierId, number> = { easy: 40, medium: 40, hard: 30, expert: 20 };
+const V3_SEEDS: Record<TierId, number> = { easy: 10, medium: 10, hard: 10, expert: 6 };
+
+/** Generates `seeds` puzzles and checks each is valid, within its pattern's cap, and uses a pattern from `patterns` (or none). */
+function checkGenerator(generate: (tier: TierId, seed: string) => Generated, patterns: readonly Pattern[], tier: TierId, seeds: number): void {
+  const spec = TIERS[tier];
+  let accepted = 0;
+  for (let k = 0; k < seeds; k++) {
+    const { puzzle: p, pattern } = generate(tier, dailySeed(`2027-01-${String(k + 1).padStart(2, '0')}`, tier));
+    const label = `${tier} ${k} ${pattern}`;
+    expect(p.tier).toBe(tier);
+    expect(p.size).toBe(spec.size);
+    expect(tierTileSets(tier)).toContainEqual(p.tiles);
+    expect(p.givens).toHaveLength(p.size * p.size);
+    p.givens.forEach((g, i) => {
+      if (g !== null) expect(g, label).toBe(p.solution[i]);
+    });
+    expect(countSolutions(p, p.givens, 2), label).toBe(1);
+    const r = grade(p, spec.rules);
+    expect(r.solved, label).toBe(true);
+    expect(r.tiles, label).toEqual(p.solution);
+    expect(hasTranslationSymmetry(p.solution, p.size), label).toBe(false);
+    const count = p.givens.filter((g) => g !== null).length;
+    expect(count, label).toBeGreaterThanOrEqual(spec.minGivens);
+    if (pattern !== null) {
+      accepted++;
+      const pat = patterns.find((q) => q.id === pattern);
+      expect(pat, label).toBeDefined();
+      expect(count, label).toBeLessThanOrEqual(patternCap(pat!, tier));
+      expect(pat!.holds(p.size, p.solution, p.givens), label).toBe(true);
+    }
+  }
+  expect(accepted).toBeGreaterThan(0);
+}
 
 describe('caps', () => {
   it('has the per-tier caps', () => {
@@ -36,36 +69,30 @@ describe('generateV2', () => {
 
   for (const tier of TIER_IDS) {
     it(`${tier}: valid puzzles, within the cap, matching the accepted pattern`, () => {
-      const spec = TIERS[tier];
-      let accepted = 0;
-      for (let k = 0; k < SEEDS[tier]; k++) {
-        const { puzzle: p, pattern } = generateV2(tier, dailySeed(`2027-01-${String(k + 1).padStart(2, '0')}`, tier));
-        const label = `${tier} ${k} ${pattern}`;
-        expect(p.tier).toBe(tier);
-        expect(p.size).toBe(spec.size);
-        expect(tierTileSets(tier)).toContainEqual(p.tiles);
-        expect(p.givens).toHaveLength(p.size * p.size);
-        p.givens.forEach((g, i) => {
-          if (g !== null) expect(g, label).toBe(p.solution[i]);
-        });
-        expect(countSolutions(p, p.givens, 2), label).toBe(1);
-        const r = grade(p, spec.rules);
-        expect(r.solved, label).toBe(true);
-        expect(r.tiles, label).toEqual(p.solution);
-        expect(hasTranslationSymmetry(p.solution, p.size), label).toBe(false);
-        const count = p.givens.filter((g) => g !== null).length;
-        expect(count, label).toBeGreaterThanOrEqual(spec.minGivens);
-        if (pattern !== null) {
-          accepted++;
-          const pat = PATTERNS.find((q) => q.id === pattern);
-          expect(pat, label).toBeDefined();
-          expect(count, label).toBeLessThanOrEqual(patternCap(pat!, tier));
-          expect(pat!.holds(p.size, p.solution, p.givens), label).toBe(true);
-        }
-      }
-      expect(accepted).toBeGreaterThan(0);
+      checkGenerator(generateV2, PATTERNS, tier, SEEDS[tier]);
     }, 300_000);
   }
+});
+
+describe('generateV3', () => {
+  it('is deterministic per seed', () => {
+    const a = generateV3('medium', 'pipedoku:v1:2026-12-04:medium');
+    expect(generateV3('medium', 'pipedoku:v1:2026-12-04:medium')).toEqual(a);
+  });
+
+  for (const tier of TIER_IDS) {
+    it(`${tier}: valid puzzles whose pattern is none or one v3 keeps`, () => {
+      checkGenerator(generateV3, PATTERNS_V3, tier, V3_SEEDS[tier]);
+    }, 300_000);
+  }
+});
+
+describe('PATTERNS_V3', () => {
+  it('is the v2 patterns without the four scattered ones, in the same order', () => {
+    expect(DROPPED_IN_V3).toEqual(['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal']);
+    expect(PATTERNS_V3.map((p) => p.id)).toEqual(PATTERNS.map((p) => p.id).filter((id) => !DROPPED_IN_V3.includes(id)));
+    expect(PATTERNS_V3).toHaveLength(PATTERNS.length - 4);
+  });
 });
 
 describe('every pattern', () => {
