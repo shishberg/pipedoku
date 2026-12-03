@@ -80,6 +80,12 @@ describe('generateV3', () => {
     expect(generateV3('medium', 'pipedoku:v1:2026-12-04:medium')).toEqual(a);
   });
 
+  it('never uses inward or outward on easy', () => {
+    // Without the tier limit, v3 picks inward for this date's easy puzzle.
+    expect(generateV3('easy', dailySeed('2027-12-14', 'easy')).pattern).not.toMatch(/^(inward|outward)$/);
+    expect(PATTERNS_V3.filter((p) => p.tiers?.includes('easy') === false).map((p) => p.id)).toEqual(['inward', 'outward']);
+  });
+
   for (const tier of TIER_IDS) {
     it(`${tier}: valid puzzles whose pattern is none or one v3 keeps`, () => {
       checkGenerator(generateV3, PATTERNS_V3, tier, V3_SEEDS[tier]);

@@ -18,7 +18,7 @@ export const patternCap = (pattern: Pattern, tier: TierId): number => CAPS[tier]
 
 /**
  * A generator that is deterministic per (tier, seed). It draws the tile set and an asymmetric solution as `generate` does, then tries the patterns
- * in `patterns` that fit the tile set in random order and takes the first whose givens come within the cap. When none does, it removes givens with
+ * in `patterns` that fit the tile set and tier in random order and takes the first whose givens come within the cap. When none does, it removes givens with
  * no pattern and accepts the result even over the cap.
  */
 const generateFrom =
@@ -34,7 +34,7 @@ const generateFrom =
       puzzle: { tier, size, tiles, givens: givensOf(solution, cells), solution },
       pattern,
     });
-    for (const pattern of rng.shuffle(patterns.filter((p) => p.applies(classes)))) {
+    for (const pattern of rng.shuffle(patterns.filter((p) => p.applies(classes) && (p.tiers?.includes(tier) ?? true)))) {
       const cap = patternCap(pattern, tier);
       const cells = pattern.run(context(cap));
       if (cells !== null && cells.length <= cap) return build(cells, pattern.id);
