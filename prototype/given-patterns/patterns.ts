@@ -1,4 +1,4 @@
-import { hasArm, tileClass, type Dir, type Tile, type TileClass } from '../../src/engine/tiles';
+import { E, N, S, W, hasArm, rotate, tileClass, type Dir, type Tile, type TileClass } from '../../src/engine/tiles';
 import { countGivens, fail, greedyBest, solves, type Ctx, type Outcome, type Puzzle } from './core';
 import { makeGroup, orbits, type SymKind } from './sym';
 
@@ -377,6 +377,35 @@ function regionPattern(id: string, name: string, desc: string, inRegion: Region)
   };
 }
 
+/**
+ * Pipes point at the centre (turns 0) or away from it (turns 2). Centre band: the middle row and column, or the middle two of an even grid.
+ * Quadrants and arms are numbered clockwise from the upper left and left arm, and each allows its tiles turned that many quarter turns.
+ */
+function radialAllowed(n: number, sol: readonly Tile[], i: number, turns: number): boolean {
+  const lo = (n - 1) >> 1;
+  const hi = n >> 1;
+  const r = Math.floor(i / n);
+  const c = i % n;
+  const rowBand = r >= lo && r <= hi;
+  const colBand = c >= lo && c <= hi;
+  const t = sol[i]!;
+  if (rowBand && colBand) return [0, 15, N | S, E | W].includes(t);
+  const k = rowBand ? (c < lo ? 0 : 2) : colBand ? (r < lo ? 1 : 3) : r < lo ? (c < lo ? 0 : 1) : c > hi ? 2 : 3;
+  const base = rowBand || colBand ? [E, N | E | S, N | S, E | W] : [E | S];
+  return base.some((b) => rotate(b, k + turns) === t);
+}
+
+function radialPattern(id: string, name: string, desc: string, turns: number): Pattern {
+  return {
+    id,
+    group: 'D',
+    name: `${id} ${name}`,
+    desc,
+    run: (ctx, sol) => greedyBest(ctx, sol, all(ctx.size).filter((i) => radialAllowed(ctx.size, sol, i, turns))),
+    check: (p) => p.givens.every((v, i) => v === null || radialAllowed(p.size, p.solution, i, turns)),
+  };
+}
+
 export const PATTERNS: Pattern[] = [
   positionSym('A1', 'rot180', 'position, rot180'),
   positionSym('A2', 'rot90', 'position, rot90'),
@@ -398,6 +427,8 @@ export const PATTERNS: Pattern[] = [
   isolatedPattern('D4b', 'isolated, no diagonal touching either', 'No two givens touch in any of the 8 directions (wrapping). Starts from a random maximal such set, then removes greedily.', near8),
   regionPattern('D5a', 'frame', 'Givens only on the outer ring: rows 0 and N-1, columns 0 and N-1.', (n, r, c) => r === 0 || c === 0 || r === n - 1 || c === n - 1),
   regionPattern('D5b', 'X', 'Givens only on the two diagonals.', (n, r, c) => r === c || r + c === n - 1),
+  radialPattern('D6a', 'inward', 'Givens only on tiles that point at the centre: the corner facing the centre in each quadrant, stubs, Ts and straights on the centre arms, and empty, cross or straight in the middle.', 0),
+  radialPattern('D6b', 'outward', 'Givens only on tiles that point away from the centre: each quadrant corner turned half a turn, and the same centre-arm and middle rules as inward.', 2),
   regionPattern('D5d', 'checkerboard', 'Givens only where row + column is even.', (_n, r, c) => (r + c) % 2 === 0),
 ];
 
