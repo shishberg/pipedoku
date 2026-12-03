@@ -1,35 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { dailyPuzzle, generateDaily, versionFor, VERSIONS } from './daily';
 import { dailySeed, generate } from './generator';
-import { generateV2 } from './generatorV2';
+import { generateV2, generateV3 } from './generatorV2';
+import { DROPPED_IN_V3 } from './patterns';
 import type { TierId } from './tiers';
 
 const enc = (t: readonly (number | null)[]): string => t.map((v) => (v === null ? '.' : v.toString(16))).join('');
 
 describe('versions', () => {
-  it('lists versions in date order, v2 starting on 2026-12-02', () => {
+  it('lists versions in date order, v3 starting on 2026-12-04', () => {
     const froms = VERSIONS.map((v) => v.from);
     expect(froms).toEqual([...froms].sort());
-    expect(froms.at(-1)).toBe('2026-12-02');
+    expect(froms.at(-1)).toBe('2026-12-04');
   });
 
   it('picks the latest version whose start date is not after the date', () => {
     expect(versionFor('2026-01-01')).toBe(VERSIONS[0]);
     expect(versionFor('2026-12-01')).toBe(VERSIONS[0]);
     expect(versionFor('2026-12-02')).toBe(VERSIONS[1]);
-    expect(versionFor('2027-05-05')).toBe(VERSIONS[1]);
+    expect(versionFor('2026-12-03')).toBe(VERSIONS[1]);
+    expect(versionFor('2026-12-04')).toBe(VERSIONS[2]);
+    expect(versionFor('2027-05-05')).toBe(VERSIONS[2]);
   });
 
   it('uses the first version for dates before it', () => {
     expect(versionFor('2025-06-01')).toBe(VERSIONS[0]);
   });
 
-  it('generates with v1 on 2026-12-01 and v2 on 2026-12-02', () => {
+  it('generates with v1 on 2026-12-01, v2 on 2026-12-02 and v3 on 2026-12-04', () => {
     expect(dailyPuzzle('2026-12-01', 'easy')).toEqual(generate('easy', dailySeed('2026-12-01', 'easy')));
     expect(generateDaily('2026-12-01', 'easy').pattern).toBeNull();
     const v2 = generateV2('easy', dailySeed('2026-12-02', 'easy'));
     expect(generateDaily('2026-12-02', 'easy')).toEqual(v2);
     expect(dailyPuzzle('2026-12-02', 'easy')).toEqual(v2.puzzle);
+    const v3 = generateV3('easy', dailySeed('2026-12-04', 'easy'));
+    expect(generateDaily('2026-12-04', 'easy')).toEqual(v3);
   });
 });
 
@@ -79,11 +84,42 @@ const V2_LOCK: [string, TierId, string, string, string, string | null][] = [
 ];
 
 describe('v2 output is locked', () => {
+  // Calls v2 directly: later dates in the table now use a later version through `generateDaily`.
   it.each(V2_LOCK)('%s %s', (date, tier, tiles, givens, solution, pattern) => {
+    const { puzzle: p, pattern: used } = generateV2(tier, dailySeed(date, tier));
+    expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);
+    expect(enc(p.givens)).toBe(givens);
+    expect(enc(p.solution)).toBe(solution);
+    expect(used).toBe(pattern);
+  }, 60_000);
+});
+
+/**
+ * Output of generator v3: date, tier, tile set, givens, solution, pattern. Same rule as v2: any change to v3's output must go into a new version
+ * with a later start date, not into v3. If this test fails, add a version and leave these rows as they are.
+ */
+const V3_LOCK: [string, TierId, string, string, string, string | null][] = [
+  ['2026-12-04', 'easy', '3679bcde', '.b.....c...e.......be......c...6b...c......6d.......9...9.....c.', '6be97d3c7c3eb96d3d6bec79e97c3bd6bed3c697c396d7ebd6c793be97bd6ec3', 'rot180'],
+  ['2026-12-04', 'medium', '3679bcde', '.....3.................3........6..............7..............d.', '7c6ed3b93d7b96ecc7d6eb93b93d7c6e6ec7b93dd3b96ec796ec3d7beb93c7d6', 'frame'],
+  ['2026-12-04', 'hard', '03679bcde', '..........0.............0......6..c.....3c........3.9............................', 'b96d7ec03c03bd796e7ec6bd0393d796bec0eb903c7d6d6ec03b9797d3c06eb03be96d7c6c07e93bd', 'closed-outline'],
+  ['2026-12-04', 'expert', '12345689ac', '..c....6......6.....c...9.3...........3.......9.6.........9.............6..........3........9.......', '12c53946a884396c512ac52a9138465142a86c3938142a956c6a8142c39596a85412c3a96c1384522c5386a9144396c52a81', 'colour-L'],
+  ['2027-03-15', 'easy', '12478bde', '...7.8.........4.......74......1d......e1......d.......b7.d4....', 'bd17e8422b817ed4842ebd1747ed2b81d17b842e12b847ede842d17b7ed412b8', 'frame'],
+  ['2027-03-15', 'medium', '12478bde', '..8..e..1......8................................8......e..b..2..', '7b842ed112ed47b82ed17b84ed12b847d12e847bb847ed12847bd12e47b812ed', 'mirror-both'],
+  ['2027-03-15', 'hard', '03679bcde', '.3......c.........b....................c7b....................6.........3......c.', '0397ed6bc6c03b97edbd6ec0397e97bd6c03d03c7b96e96ed3c07bc7b903ed67bc06ed393ed697bc0', 'rot180'],
+  ['2027-03-15', 'expert', '01234689cf', '........6..........3..3.................6......3.9..............9....c.............3.............c..', '82c014396fc6f8014293f93c4016829041382fc668142c03f914296fc038410693f82c3c6f8294012f93c681400382f96c14', 'colour-L'],
+  ['2028-01-01', 'easy', '3679bcde', '.c6..ed........69......b6......c...............d.........3bd..7.', 'bc697ed3ed7c3b9697d3c6eb693ed7bcd6eb93c77b96ec3d3ec7bd69c3bd697e', 'frame'],
+  ['2028-01-01', 'medium', '12478bde', '....b..e.....b........d..................d........4.....1..4....', '8417bd2e47812bed7be842d1b87ed4122ebd1784ed2b8147d142e87b12d47eb8', 'rot180'],
+  ['2028-01-01', 'hard', '03679bcde', '........e...............0.....e.................d.......d.......9.....7..........', 'd7903c6be3d06c7be96be97d03c96bed3c0703c7be96dc07d6be93bed3907c6e93c06d7b7c6be93d0', 'x'],
+  ['2028-01-01', 'expert', '03679bcdef', '....3.....c.........f.........7............................0...................b...........6.....fd.', '07e93c6bfdc3906d7ebffec6d7b9037fd3b906ec3bfc06ed796c3febd790bd07fe93c6e96d7fc03bd07b93fc6e96bec03fd7', 'frame'],
+];
+
+describe('v3 output is locked', () => {
+  it.each(V3_LOCK)('%s %s', (date, tier, tiles, givens, solution, pattern) => {
     const { puzzle: p, pattern: used } = generateDaily(date, tier);
     expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);
     expect(enc(p.givens)).toBe(givens);
     expect(enc(p.solution)).toBe(solution);
     expect(used).toBe(pattern);
+    expect(DROPPED_IN_V3).not.toContain(used);
   }, 60_000);
 });
