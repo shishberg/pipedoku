@@ -88,17 +88,18 @@ describe('generateV3', () => {
 });
 
 describe('PATTERNS_V3', () => {
-  it('is the v2 patterns without the four scattered ones, in the same order', () => {
+  it('is the v2 patterns without the four scattered ones, in the same order, then inward and outward', () => {
     expect(DROPPED_IN_V3).toEqual(['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal']);
-    expect(PATTERNS_V3.map((p) => p.id)).toEqual(PATTERNS.map((p) => p.id).filter((id) => !DROPPED_IN_V3.includes(id)));
-    expect(PATTERNS_V3).toHaveLength(PATTERNS.length - 4);
+    expect(PATTERNS_V3.map((p) => p.id)).toEqual([...PATTERNS.map((p) => p.id).filter((id) => !DROPPED_IN_V3.includes(id)), 'inward', 'outward']);
+    expect(PATTERNS_V3).toHaveLength(PATTERNS.length - 4 + 2);
   });
 });
 
 describe('every pattern', () => {
   // Runs each pattern directly, so the ones the generator rarely reaches are checked too. A result may be over the cap.
-  it.each(PATTERNS.map((p) => p.id))('%s: any set it returns follows the rule and is solved by the grader', (id) => {
-    const pattern = PATTERNS.find((p) => p.id === id)!;
+  const all = [...new Map([...PATTERNS, ...PATTERNS_V3].map((p) => [p.id, p])).values()];
+  it.each(all.map((p) => p.id))('%s: any set it returns follows the rule and is solved by the grader', (id) => {
+    const pattern = all.find((p) => p.id === id)!;
     let found = 0;
     for (const tier of ['medium', 'hard'] as const) {
       const { size, rules, minGivens } = TIERS[tier];
