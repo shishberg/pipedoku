@@ -147,10 +147,17 @@ describe('inward and outward', () => {
     expect(ok('inward', 9, 1, 1, E)).toBe(false);
     expect(ok('inward', 9, 1, 1, NES)).toBe(false);
   });
-  it('inward allows a straight on an arm but not in a quadrant', () => {
-    expect(ok('inward', 9, 4, 1, N | S)).toBe(true);
+  it('inward allows a straight along an arm, but not across it or in a quadrant', () => {
     expect(ok('inward', 9, 4, 1, E | W)).toBe(true);
-    expect(ok('inward', 9, 1, 4, E | W)).toBe(true);
+    expect(ok('inward', 9, 4, 7, E | W)).toBe(true);
+    expect(ok('inward', 9, 1, 4, N | S)).toBe(true);
+    expect(ok('inward', 9, 7, 4, N | S)).toBe(true);
+    expect(ok('inward', 9, 4, 1, N | S)).toBe(false);
+    expect(ok('inward', 9, 1, 4, E | W)).toBe(false);
+    expect(ok('outward', 9, 4, 1, N | S)).toBe(false);
+    expect(ok('outward', 9, 1, 4, N | S)).toBe(true);
+    expect(ok('inward', 8, 0, 3, E | W)).toBe(false);
+    expect(ok('inward', 8, 0, 4, N | S)).toBe(true);
     expect(ok('inward', 9, 1, 1, N | S)).toBe(false);
     expect(ok('inward', 9, 7, 7, E | W)).toBe(false);
   });
