@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { PATTERNS, orbitsOf, type Pattern } from './patterns';
-import { E, N, S, W, tileClass, tilesOfClasses, type Tile } from './tiles';
+import { PATTERNS, PATTERNS_V3, orbitsOf, type Pattern } from './patterns';
+import { E, N, S, W, rotate, tileClass, tilesOfClasses, type Tile } from './tiles';
 
 const pattern = (id: string): Pattern => {
-  const p = PATTERNS.find((q) => q.id === id);
+  const p = [...PATTERNS, ...PATTERNS_V3].find((q) => q.id === id);
   if (!p) throw new Error(`no pattern ${id}`);
   return p;
 };
@@ -119,6 +119,78 @@ describe('allowed-cell patterns', () => {
     expect(holds('no-direction', n, mixed, [...cellsOf('empty'), ...cellsOf('cross'), ...cellsOf('straight')])).toBe(true);
     expect(holds('no-direction', n, mixed, cellsOf('L'))).toBe(false);
     expect(holds('no-direction', n, mixed, cellsOf('stub'))).toBe(false);
+  });
+});
+
+describe('inward and outward', () => {
+  const NES = N | E | S;
+  /** An n x n board holding `t` at (r, c); the other cells are empty. */
+  const with1 = (n: number, r: number, c: number, t: Tile): Tile[] => blank(n).map((v, i) => (i === r * n + c ? t : v));
+  const ok = (id: string, n: number, r: number, c: number, t: Tile): boolean => holds(id, n, with1(n, r, c, t), at(n, [r, c]));
+
+  it('inward allows the corner pointing at the centre in each quadrant', () => {
+    expect(ok('inward', 9, 1, 1, E | S)).toBe(true);
+    expect(ok('inward', 9, 1, 7, S | W)).toBe(true);
+    expect(ok('inward', 9, 7, 7, N | W)).toBe(true);
+    expect(ok('inward', 9, 7, 1, N | E)).toBe(true);
+    expect(ok('inward', 9, 1, 1, S | W)).toBe(false);
+    expect(ok('inward', 9, 7, 7, E | S)).toBe(false);
+  });
+  it('inward allows the stub and the T on an arm, pointing at the centre', () => {
+    expect(ok('inward', 9, 4, 1, E)).toBe(true);
+    expect(ok('inward', 9, 4, 1, NES)).toBe(true);
+    expect(ok('inward', 9, 4, 1, W)).toBe(false);
+    expect(ok('inward', 9, 1, 4, S)).toBe(true);
+    expect(ok('inward', 9, 1, 4, rotate(NES, 1))).toBe(true);
+    expect(ok('inward', 9, 4, 7, W)).toBe(true);
+    expect(ok('inward', 9, 7, 4, N)).toBe(true);
+    expect(ok('inward', 9, 1, 1, E)).toBe(false);
+    expect(ok('inward', 9, 1, 1, NES)).toBe(false);
+  });
+  it('inward allows a straight on an arm but not in a quadrant', () => {
+    expect(ok('inward', 9, 4, 1, N | S)).toBe(true);
+    expect(ok('inward', 9, 4, 1, E | W)).toBe(true);
+    expect(ok('inward', 9, 1, 4, E | W)).toBe(true);
+    expect(ok('inward', 9, 1, 1, N | S)).toBe(false);
+    expect(ok('inward', 9, 7, 7, E | W)).toBe(false);
+  });
+  it('inward allows empty, cross and straights at the centre, and empty and cross not on an arm', () => {
+    expect(ok('inward', 9, 4, 4, 0)).toBe(true);
+    expect(ok('inward', 9, 4, 4, N | E | S | W)).toBe(true);
+    expect(ok('inward', 9, 4, 4, N | S)).toBe(true);
+    expect(ok('inward', 9, 4, 4, E | W)).toBe(true);
+    expect(ok('inward', 9, 4, 4, E)).toBe(false);
+    expect(ok('inward', 9, 4, 1, 0)).toBe(false);
+    expect(ok('inward', 9, 4, 1, N | E | S | W)).toBe(false);
+  });
+  it('splits an even grid into a 2x2 centre and two-cell-wide arms', () => {
+    expect(ok('inward', 8, 3, 0, E)).toBe(true);
+    expect(ok('inward', 8, 4, 0, E)).toBe(true);
+    expect(ok('inward', 8, 3, 0, 0)).toBe(false);
+    for (const [r, c] of [[3, 3], [3, 4], [4, 3], [4, 4]] as const) {
+      expect(ok('inward', 8, r, c, 0)).toBe(true);
+      expect(ok('inward', 8, r, c, E | S)).toBe(false);
+    }
+    expect(ok('inward', 8, 2, 2, E | S)).toBe(true);
+    expect(ok('inward', 8, 5, 5, N | W)).toBe(true);
+  });
+  it('outward turns the quadrant and arm tiles half a turn', () => {
+    expect(ok('outward', 9, 1, 1, N | W)).toBe(true);
+    expect(ok('outward', 9, 1, 7, N | E)).toBe(true);
+    expect(ok('outward', 9, 7, 7, E | S)).toBe(true);
+    expect(ok('outward', 9, 7, 1, S | W)).toBe(true);
+    expect(ok('outward', 9, 1, 1, E | S)).toBe(false);
+    expect(ok('outward', 9, 4, 1, W)).toBe(true);
+    expect(ok('outward', 9, 4, 1, rotate(NES, 2))).toBe(true);
+    expect(ok('outward', 9, 4, 1, E)).toBe(false);
+    expect(ok('outward', 9, 1, 4, N)).toBe(true);
+    expect(ok('outward', 9, 4, 4, 0)).toBe(true);
+    expect(ok('outward', 9, 4, 4, N | E | S | W)).toBe(true);
+    expect(ok('outward', 9, 1, 1, N | S)).toBe(false);
+  });
+  it('are always applicable', () => {
+    expect(pattern('inward').applies([])).toBe(true);
+    expect(pattern('outward').applies(['stub'])).toBe(true);
   });
 });
 

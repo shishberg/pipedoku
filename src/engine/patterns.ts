@@ -1,5 +1,5 @@
 import { allCells, dropIfSolved, givensOf, removeBest, REMOVAL_ORDERS, solves, type SearchContext } from './removal';
-import { hasArm, opposite, tileClass, type Dir, type Tile, type TileClass } from './tiles';
+import { E, N, S, W, hasArm, opposite, rotate, tileClass, type Dir, type Tile, type TileClass } from './tiles';
 
 /**
  * A rule the givens of a daily puzzle follow, so that the clues have a shape the player can see.
@@ -343,6 +343,26 @@ const wholePipes: Pattern = {
   },
 };
 
+/**
+ * Pipes point at the centre (`turns` 0) or away from it (`turns` 2). The centre band is the middle row and column, or the middle two of an even grid.
+ * Quadrants and arms are numbered clockwise from the upper left and left arm, and each allows its tiles turned that many quarter turns.
+ */
+function radial(id: string, turns: number): Pattern {
+  return allowedCells(id, always, (n, solution, i) => {
+    const lo = (n - 1) >> 1;
+    const hi = n >> 1;
+    const r = Math.floor(i / n);
+    const c = i % n;
+    const rowBand = r >= lo && r <= hi;
+    const colBand = c >= lo && c <= hi;
+    const t = solution[i]!;
+    if (rowBand && colBand) return [0, 15, N | S, E | W].includes(t);
+    const k = rowBand ? (c < lo ? 0 : 2) : colBand ? (r < lo ? 1 : 3) : (r < lo ? (c < lo ? 0 : 1) : c > hi ? 2 : 3);
+    const base = rowBand || colBand ? [E, N | E | S, N | S, E | W] : [E | S];
+    return base.some((b) => rotate(b, k + turns) === t);
+  });
+}
+
 export const PATTERNS: readonly Pattern[] = [
   symmetry('rot180'),
   symmetry('rot90'),
@@ -367,4 +387,4 @@ export const PATTERNS: readonly Pattern[] = [
 /** Patterns v3 leaves out: their givens look like random scattering. */
 export const DROPPED_IN_V3: readonly string[] = ['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal'];
 
-export const PATTERNS_V3: readonly Pattern[] = PATTERNS.filter((p) => !DROPPED_IN_V3.includes(p.id));
+export const PATTERNS_V3: readonly Pattern[] = [...PATTERNS.filter((p) => !DROPPED_IN_V3.includes(p.id)), radial('inward', 0), radial('outward', 2)];
