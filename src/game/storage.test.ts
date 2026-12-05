@@ -6,6 +6,7 @@ import { rotations, tileClass } from '../engine/tiles';
 import { createStore, type Saved, type SavedShared } from './storage';
 import { encodeShare } from './share';
 import { memoryBackend, throwingBackend } from './testing';
+import { STUB_WALLS, stubPuzzle, wallsOf } from './formatFixtures';
 
 const puzzle = generate('easy', 'storage-seed');
 const progress = (): Saved => {
@@ -222,5 +223,42 @@ describe('store', () => {
       expect(() => store.saveShared(shared())).not.toThrow();
       expect(store.loadSharedFor(encodeShare({ puzzle, origin }), puzzle)).toBeNull();
     });
+  });
+});
+
+describe('stored format', () => {
+  const DAILY_KEY = 'pipedoku:v1:2026-11-16:easy';
+  const DAILY_JSON = '{"puzzle":{"tier":"easy","size":4,"tiles":[1,2,4,8],"givens":[1,null,null,null,null,8,null,null,null,null,1,null,null,null,null,null],"solution":[1,2,8,4,2,8,4,1,8,4,1,2,4,1,2,8]},"walls":["none","none","pipe","none","none","ghost","none","ghost","pipe","ghost","none","none","ghost","pipe","none","ghost","ghost","ghost","none","ghost","none","none","ghost","ghost","ghost","pipe","ghost","ghost","ghost","ghost","ghost","ghost"],"solved":false}';
+  const SHARED_JSON = '{"code":"AQQBFgBRKiEEAwA","walls":["none","none","pipe","none","none","ghost","none","ghost","pipe","ghost","none","none","ghost","pipe","none","ghost","ghost","ghost","none","ghost","none","none","ghost","ghost","ghost","pipe","ghost","ghost","ghost","ghost","ghost","ghost"],"solved":true}';
+  const walls = wallsOf(STUB_WALLS);
+  const origin = { tier: 'easy' as const, date: '2026-11-21' };
+
+  it('writes a daily game under its key as this JSON', () => {
+    const backend = memoryBackend();
+    createStore(backend).save('2026-11-16', 'easy', { puzzle: stubPuzzle, walls, solved: false });
+    expect(Object.fromEntries(backend.data)).toEqual({ [DAILY_KEY]: DAILY_JSON });
+  });
+
+  it('loads a daily game from this JSON', () => {
+    const store = createStore(memoryBackend({ [DAILY_KEY]: DAILY_JSON }));
+    expect(store.load('2026-11-16', 'easy')).toEqual({ puzzle: stubPuzzle, walls, solved: false });
+  });
+
+  it('writes the shared slot under its key as this JSON', () => {
+    const backend = memoryBackend();
+    createStore(backend).saveShared({ puzzle: stubPuzzle, origin, walls, solved: true });
+    expect(Object.fromEntries(backend.data)).toEqual({ 'pipedoku:v1:shared': SHARED_JSON });
+  });
+
+  it('loads shared progress from this JSON for the code in it', () => {
+    const store = createStore(memoryBackend({ 'pipedoku:v1:shared': SHARED_JSON }));
+    expect(store.loadSharedFor('AQQBFgBRKiEEAwA', stubPuzzle)).toEqual({ walls, solved: true });
+  });
+
+  it('writes and reads the last tier as the bare tier name under its key', () => {
+    const backend = memoryBackend();
+    createStore(backend).setLastTier('medium');
+    expect(Object.fromEntries(backend.data)).toEqual({ 'pipedoku:v1:tier': 'medium' });
+    expect(createStore(memoryBackend({ 'pipedoku:v1:tier': 'expert' })).lastTier()).toBe('expert');
   });
 });
