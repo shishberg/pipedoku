@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { board, hotbarOrder } from './helpers';
+import { expect } from '@playwright/test';
+import { board, hotbarOrder, test } from './helpers';
 
 /** The gap between the banner's bottom edge and the board's top edge, in CSS px. */
 async function gapUnderBanner(page: import('@playwright/test').Page): Promise<number> {

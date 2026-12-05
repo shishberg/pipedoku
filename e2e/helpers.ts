@@ -2,7 +2,29 @@ import { canPlace, fixedWalls, initialBoard, modelOf, nextWall, wallIndex } from
 import { tileFits } from '../src/engine/fit';
 import type { Puzzle } from '../src/engine/generator';
 import type { Dir } from '../src/engine/tiles';
-import type { CDPSession, Locator, Page } from '@playwright/test';
+import { test as base, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Locator, type Page } from '@playwright/test';
+
+/** The Vite mode the e2e server and the screenshot script run in; it is not `development`, so the dev date control stays off. */
+export const E2E_MODE = 'e2e';
+
+/** The day every e2e test plays. It is on or after the current generator version's first day. */
+export const PINNED_DATE = '2026-12-10';
+const PINNED_TIME = new Date(`${PINNED_DATE}T09:00:00`);
+
+/** A browser context whose clock is fixed to the pinned day. Timers still run. */
+export async function pinnedContext(browser: Browser, options?: BrowserContextOptions): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  await context.clock.setFixedTime(PINNED_TIME);
+  return context;
+}
+
+/** Playwright's `test`, with every test's browser context pinned to the pinned day. */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    await context.clock.setFixedTime(PINNED_TIME);
+    await use(context);
+  },
+});
 
 export interface StoredPuzzle {
   givens: (number | null)[];

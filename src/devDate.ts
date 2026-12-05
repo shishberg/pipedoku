@@ -19,6 +19,7 @@ export function devDate(): () => string {
   };
 
   const bar = document.createElement('div');
+  bar.dataset.devDate = '';
   bar.style.cssText =
     'position:fixed;bottom:8px;left:8px;z-index:9999;display:flex;gap:4px;align-items:center;' +
     'padding:4px 6px;border-radius:6px;background:#222c;color:#fff;font:13px system-ui';
