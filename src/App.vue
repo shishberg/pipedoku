@@ -11,7 +11,7 @@ import { createSession } from './game/session';
 import { codeFromHash, encodeShare, formatShareDate, shareUrl } from './game/share';
 import type { Store } from './game/storage';
 
-const props = defineProps<{ loader?: PuzzleLoader; today?: () => string; store?: Store }>();
+const props = defineProps<{ loader?: PuzzleLoader; today?: () => string; store?: Store; onNewDay?: () => void }>();
 
 const LABELS: Record<TierId, string> = {
   easy: 'Easy',
@@ -22,7 +22,7 @@ const LABELS: Record<TierId, string> = {
 
 const tiers = TIER_IDS.map((id) => ({ value: id, label: LABELS[id] }));
 
-const session = createSession(props.loader ?? createWorkerLoader(), props.today, props.store);
+const session = createSession(props.loader ?? createWorkerLoader(), props.today, props.store, props.onNewDay);
 session.select(session.tier);
 
 /** The address holds the start code of a shared puzzle, so a reload resumes the saved progress instead of reapplying a link's walls. */

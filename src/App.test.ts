@@ -83,7 +83,7 @@ describe('App', () => {
     expect(wrapper.findAll('[data-art] [data-view="given"]').length).toBe(puzzle.givens.filter((g) => g !== null).length);
   });
 
-  it('loads the new day when the tab becomes visible after midnight', async () => {
+  it('reloads instead of loading the new day when the tab becomes visible after midnight', async () => {
     const dates: string[] = [];
     const loader: PuzzleLoader = {
       load: async (tier, date) => {
@@ -92,19 +92,20 @@ describe('App', () => {
       },
     };
     let day = '2026-11-16';
-    const wrapper = mountApp({ loader, today: () => day });
+    let reloads = 0;
+    const wrapper = mountApp({ loader, today: () => day, onNewDay: () => reloads++ });
     await flushPromises();
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();
-    expect(dates).toEqual(['2026-11-16']);
+    expect(reloads).toBe(0);
     day = '2026-11-17';
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();
-    expect(dates).toEqual(['2026-11-16', '2026-11-17']);
+    expect(reloads).toBe(1);
+    expect(dates).toEqual(['2026-11-16']);
     wrapper.unmount();
-    day = '2026-11-18';
     document.dispatchEvent(new Event('visibilitychange'));
     await flushPromises();
-    expect(dates).toHaveLength(2);
+    expect(reloads).toBe(1);
   });
 });

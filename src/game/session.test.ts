@@ -1,5 +1,5 @@
 import { cellArms, modelOf } from '../engine/board';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import type { PuzzleLoader } from './loader';
 import { createSession } from './session';
@@ -78,54 +78,49 @@ describe('createSession', () => {
     expect(pending).toHaveLength(2);
   });
 
-  it('drops the old day and loads the new one on select after midnight', async () => {
-    const { loader, pending } = manualLoader();
-    let day = '2026-11-16';
-    const s = createSession(loader, () => day, store());
-    s.select('easy');
-    pending[0]!.resolve(smallPuzzle());
-    await flush();
-    s.current!.cycleWall(5, 0);
-    day = '2026-11-17';
-    s.select('hard');
-    expect(pending[1]).toMatchObject({ tier: 'hard', date: '2026-11-17' });
-    pending[1]!.resolve({ ...smallPuzzle(), tier: 'hard' });
-    await flush();
-    s.select('easy');
-    expect(pending[2]).toMatchObject({ tier: 'easy', date: '2026-11-17' });
-    expect(s.current).toBeNull();
-  });
+  describe('new day', () => {
+    const setup = (backend = memoryBackend()) => {
+      const { loader, pending } = manualLoader();
+      let day = '2026-11-16';
+      const onNewDay = vi.fn();
+      const s = createSession(loader, () => day, createStore(backend), onNewDay);
+      return { s, pending, onNewDay, backend, nextDay: () => (day = '2026-11-17') };
+    };
 
-  it('reloads the selected tier when the page becomes visible on a new day, and not otherwise', async () => {
-    const { loader, pending } = manualLoader();
-    let day = '2026-11-16';
-    const s = createSession(loader, () => day, store());
-    s.select('easy');
-    pending[0]!.resolve(smallPuzzle());
-    await flush();
-    const before = s.current;
-    s.refresh();
-    expect(pending).toHaveLength(1);
-    expect(s.current).toBe(before);
-    day = '2026-11-17';
-    s.refresh();
-    expect(s.current).toBeNull();
-    expect(pending[1]).toMatchObject({ tier: 'easy', date: '2026-11-17' });
-  });
+    it('does nothing on refresh when the day is unchanged', async () => {
+      const { s, pending, onNewDay } = setup();
+      s.select('easy');
+      pending[0]!.resolve(smallPuzzle());
+      await flush();
+      const before = s.current;
+      s.refresh();
+      expect(onNewDay).not.toHaveBeenCalled();
+      expect(pending).toHaveLength(1);
+      expect(s.current).toBe(before);
+    });
 
-  it('ignores a reply that was requested for a previous day', async () => {
-    const { loader, pending } = manualLoader();
-    let day = '2026-11-16';
-    const s = createSession(loader, () => day, store());
-    s.select('easy');
-    day = '2026-11-17';
-    s.refresh();
-    pending[0]!.resolve(smallPuzzle());
-    await flush();
-    expect(s.current).toBeNull();
-    pending[1]!.resolve(smallPuzzle());
-    await flush();
-    expect(s.current).not.toBeNull();
+    it('calls onNewDay once on refresh after midnight, without loading or saving for the new day', async () => {
+      const { s, pending, onNewDay, backend, nextDay } = setup();
+      s.select('easy');
+      pending[0]!.resolve(smallPuzzle());
+      await flush();
+      nextDay();
+      s.refresh();
+      expect(onNewDay).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(1);
+      expect(createStore(backend).load('2026-11-17', 'easy')).toBeNull();
+    });
+
+    it('calls onNewDay on select after midnight, without loading, and stores the chosen tier', () => {
+      const { s, pending, onNewDay, backend, nextDay } = setup();
+      s.select('easy');
+      nextDay();
+      s.select('hard');
+      expect(onNewDay).toHaveBeenCalledTimes(1);
+      expect(pending).toHaveLength(1);
+      expect(createStore(backend).lastTier()).toBe('hard');
+      expect(createStore(backend).load('2026-11-17', 'hard')).toBeNull();
+    });
   });
 
   describe('persistence', () => {
@@ -164,18 +159,12 @@ describe('createSession', () => {
       expect(pending).toHaveLength(1);
     });
 
-    it('prunes saves from other days at start and after midnight', async () => {
+    it('prunes saves from other days at start', () => {
       const backend = memoryBackend();
       const old = createStore(backend);
       old.save('2026-11-15', 'easy', { puzzle: easy, walls: createGame(easy).board, solved: false });
-      let day = date;
-      const { loader } = manualLoader();
-      const s = createSession(loader, () => day, createStore(backend));
+      createSession(manualLoader().loader, () => date, createStore(backend));
       expect([...backend.data.keys()]).toEqual([]);
-      s.select('easy');
-      day = '2026-11-17';
-      s.refresh();
-      expect(s.current).toBeNull();
     });
 
     it('remembers the selected tier across sessions', () => {
@@ -375,32 +364,18 @@ describe('createSession', () => {
       expect(s.current?.puzzle).toEqual(puzzle);
     });
 
-    it('keeps the shared slot when saves from other days are pruned', () => {
+    it('calls onNewDay on refresh after midnight while a shared puzzle is open', () => {
       const backend = memoryBackend();
       let day = date;
-      const { s } = sessionOn(backend, () => day);
+      const onNewDay = vi.fn();
+      const s = createSession(manualLoader().loader, () => day, createStore(backend), onNewDay);
       s.openShared(startCode);
+      s.refresh();
+      expect(onNewDay).not.toHaveBeenCalled();
       day = '2026-11-17';
       s.refresh();
+      expect(onNewDay).toHaveBeenCalledTimes(1);
       expect(createStore(backend).loadSharedFor(startCode, puzzle)).not.toBeNull();
-      expect(createSession(manualLoader().loader, () => day, createStore(backend)).openShared(startCode)).toBe(true);
-    });
-
-    it('stays in shared mode when the day changes, and resets the daily games', async () => {
-      const backend = memoryBackend();
-      let day = date;
-      const { s, pending } = sessionOn(backend, () => day);
-      s.select('easy');
-      pending[0]!.resolve(puzzle);
-      await flush();
-      s.openShared(startCode);
-      s.current!.cycleWall(open, 0);
-      day = '2026-11-17';
-      s.refresh();
-      expect(s.shared).not.toBeNull();
-      expect(s.current?.board).toEqual(boardWith(puzzle, open));
-      s.select('easy');
-      expect(pending[1]).toMatchObject({ tier: 'easy', date: '2026-11-17' });
     });
 
     it('reports the date of the daily game as its origin', async () => {
