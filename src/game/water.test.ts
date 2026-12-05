@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rippleSteps, waterWave, winTimeline } from './water';
+import { rippleSteps, waterWave, winTimeline, winView } from './water';
 
 const E_W = 10;
 const N_S = 5;
@@ -90,5 +90,40 @@ describe('winTimeline', () => {
     const t = winTimeline(12, 6, true);
     expect(t.total).toBeLessThan(700);
     expect(t.reduced).toBe(true);
+  });
+});
+
+describe('winView', () => {
+  const view = (animate: boolean, reducedMotion = false) => winView(4, rings(), 1, animate, reducedMotion);
+
+  it('gives each cell the arm its water arrives by, its splash step and when it starts to fill', () => {
+    const v = view(true);
+    const wave = waterWave(4, rings(), 1);
+    expect(v.animate).toBe(true);
+    expect(v.cells).toHaveLength(16);
+    expect(v.cells[1]).toMatchObject({ animate: true, entry: null, delay: 0, ripple: null });
+    expect(v.cells[0]!.entry).toBe(wave.entry[0]);
+    expect(v.cells[2]!.delay).toBe(wave.dist[2]! * v.timeline.step);
+    expect(v.cells[4]!.ripple).toBe(rippleSteps(4, rings(), wave.dist)[4]);
+  });
+
+  it('starts each diagonal of cells bouncing one stagger after the last, and the last cell ends the sequence', () => {
+    const { cells, timeline } = view(true);
+    expect(cells[0]!.bounce).toEqual({ delay: timeline.bounceStart, duration: timeline.bounceDuration });
+    expect(cells[5]!.bounce!.delay).toBe(timeline.bounceStart + 2 * timeline.stagger);
+    expect(cells[15]!.bounce!.delay + timeline.bounceDuration).toBe(timeline.total);
+  });
+
+  it('shows the finished water with no motion when not animating', () => {
+    const { animate, cells, timeline } = view(false);
+    expect(animate).toBe(false);
+    expect(timeline.reduced).toBe(true);
+    for (const c of cells) expect(c).toMatchObject({ animate: false, step: 0, delay: 0, bounce: null });
+  });
+
+  it('drops the fill timing and the bounce but keeps the water when the player prefers reduced motion', () => {
+    const { cells, timeline } = view(true, true);
+    expect(timeline.reduced).toBe(true);
+    for (const c of cells) expect(c).toMatchObject({ animate: true, step: 0, delay: 0, bounce: null });
   });
 });

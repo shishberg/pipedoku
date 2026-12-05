@@ -1,17 +1,16 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { cellArms, finishedTile } from '../engine/board';
 import { fixturePuzzle, smallPuzzle, solve } from '../game/testing';
 import { createGame } from '../game/game';
 import BoardView from './BoardView.vue';
 import { hasArm, tileLabel } from '../engine/tiles';
-import { hotbarTiles } from './placement';
+import { hotbarOrder } from '../engine/hotbarOrder';
 import { trackGesture } from './pointerGesture';
 
 type Wrapper = ReturnType<typeof setup>['wrapper'];
 const setup = () => {
   const game = createGame(smallPuzzle());
-  const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
+  const wrapper = mount(BoardView, { props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row') }, attachTo: document.body });
   return { game, wrapper };
 };
 const hit = (w: Wrapper, cell: number, dir: number) => w.find(`[data-hit][data-cell="${cell}"][data-dir="${dir}"]`);
@@ -19,15 +18,13 @@ const gridCell = (w: Wrapper, cell: number) => w.find(`[data-gridcell="${cell}"]
 const menu = (w: Wrapper) => w.find('[role="menu"]');
 const items = (w: Wrapper) => w.findAll('[role="menuitem"]');
 /** The tiles in the order the menu and the hotbar show them. */
-const order = () => hotbarTiles(smallPuzzle(), 'row');
+const order = () => hotbarOrder(smallPuzzle().tiles, 'row');
 /** The menu item for a tile, wherever the tile sits in the order. */
 const itemFor = (w: Wrapper, tile: number) => items(w)[order().indexOf(tile)]!;
 const openMenu = async (w: Wrapper, cell: number) => {
   await gridCell(w, cell).trigger('contextmenu');
   await w.vm.$nextTick();
 };
-const mouse = { pointerType: 'mouse' };
-const arms = (g: ReturnType<typeof setup>['game'], cell: number) => [...cellArms(g.puzzle, g.board, cell)];
 
 describe('right-click tile menu', () => {
   it('opens on contextmenu over an open cell, lists every tile in hotbar order and stops the browser menu', async () => {
@@ -57,7 +54,7 @@ describe('right-click tile menu', () => {
     expect(menu(wrapper).exists()).toBe(false);
 
     const game = createGame(fixturePuzzle('easy', 'play-seed'));
-    const locked = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
+    const locked = mount(BoardView, { props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row') }, attachTo: document.body });
     solve(game);
     await locked.vm.$nextTick();
     const open = game.puzzle.givens.findIndex((g) => g === null);
@@ -75,8 +72,6 @@ describe('right-click tile menu', () => {
     expect(lacksWest).toContain(true);
     expect(lacksWest).toContain(false);
     expect(items(wrapper).map((i) => i.attributes('aria-disabled'))).toEqual(lacksWest.map((out) => (out ? 'true' : undefined)));
-    expect(items(wrapper).map((i) => i.classes('out'))).toEqual(lacksWest);
-    expect(wrapper.find('[data-crossed]').exists()).toBe(false);
     const before = game.board;
     await itemFor(wrapper, 3).trigger('click'); // north and east: no west arm
     expect(game.board).toBe(before);
@@ -90,7 +85,7 @@ describe('right-click tile menu', () => {
     expect(game.tiles[1]).toBe(9);
     expect(menu(wrapper).exists()).toBe(false);
     game.undo();
-    expect(arms(game, 1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
+    expect(game.arms(1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
   });
 
   it('still shows every tile, all faded, when none fits', async () => {
@@ -100,7 +95,7 @@ describe('right-click tile menu', () => {
     game.placeTile(5, 5);
     // Cell 0 is a given N+E elbow, so cell 1's west wall is a pipe and cell 1 needs a west arm.
     for (const [cell, tile] of [[1, 12], [4, 12], [6, 3], [9, 3]] as const) game.placeTile(cell, tile);
-    for (const c of [1, 4, 5, 6, 9]) expect(finishedTile(game.puzzle, game.board, c)).not.toBeNull();
+    for (const c of [1, 4, 5, 6, 9]) expect(game.tiles[c]).not.toBeNull();
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, 5);
     expect(items(wrapper)).toHaveLength(4);
@@ -124,7 +119,7 @@ describe('right-click tile menu', () => {
 
   it('closes when the board locks and when the game changes', async () => {
     const game = createGame(fixturePuzzle('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row') }, attachTo: document.body });
     const open = game.puzzle.givens.findIndex((g) => g === null);
     await openMenu(wrapper, open);
     expect(menu(wrapper).exists()).toBe(true);
@@ -137,7 +132,7 @@ describe('right-click tile menu', () => {
     await openMenu(wrapper, open);
     expect(menu(wrapper).exists()).toBe(true);
     const other = createGame(fixturePuzzle('easy', 'other-seed'));
-    await wrapper.setProps({ game: other, tiles: hotbarTiles(other.puzzle, 'row') });
+    await wrapper.setProps({ game: other, tiles: hotbarOrder(other.puzzle.tiles, 'row') });
     expect(menu(wrapper).exists()).toBe(false);
   });
 
@@ -174,73 +169,14 @@ describe('right-click tile menu', () => {
     await items(wrapper)[0]!.trigger('focusout', { relatedTarget: outside });
     expect(menu(wrapper).exists()).toBe(false);
   });
-
-  it('does not cycle a wall, or show the pressed preview, for the right mouse button', async () => {
-    const { wrapper, game } = setup();
-    const before = game.board;
-    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
-    await hit(wrapper, 5, 1).trigger('pointerdown', { ...mouse, button: 2 });
-    expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(false);
-    await hit(wrapper, 5, 1).trigger('click', { button: 2 });
-    expect(game.board).toBe(before);
-  });
-
-  it('hides the wall preview while the menu is open', async () => {
-    const { wrapper } = setup();
-    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
-    expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
-    await openMenu(wrapper, 5);
-    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
-  });
 });
 
-describe('wall preview and click skip a state outside the set', () => {
-  const decide = (game: ReturnType<typeof setup>['game']) => {
-    // Cell 5: north pipe, south none, west none. East none would make a stub.
-    game.cycleWall(5, 0);
-    for (const d of [2, 3] as const) {
-      game.cycleWall(5, d);
-      game.cycleWall(5, d);
-    }
-  };
-  const nexts = (w: Wrapper) => w.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]').map((h) => h.attributes('data-next'));
-
-  it('previews and applies the same next state', async () => {
-    const { wrapper, game } = setup();
-    decide(game);
-    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
-    expect(nexts(wrapper)).toEqual(['pipe', 'pipe']);
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(arms(game, 5)[1]).toBe('pipe');
-    expect(nexts(wrapper)).toEqual(['ghost', 'ghost']); // none is skipped
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(arms(game, 5)[1]).toBe('ghost');
-  });
-
-  it('applies it to Shift+arrow on a focused cell too', async () => {
-    const { wrapper, game } = setup();
-    decide(game);
-    await gridCell(wrapper, 5).trigger('keydown', { key: 'ArrowRight', shiftKey: true });
-    await gridCell(wrapper, 5).trigger('keydown', { key: 'ArrowRight', shiftKey: true });
-    expect(arms(game, 5)[1]).toBe('ghost');
-  });
-
-  it('treats Ctrl+click with the mouse as a right click: no press, no pressed preview, no wall cycle', async () => {
-    const { wrapper, game } = setup();
-    const before = game.board;
-    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
-    await hit(wrapper, 5, 1).trigger('pointerdown', { ...mouse, button: 0, ctrlKey: true });
-    expect(wrapper.emitted('press')).toBeUndefined();
-    expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(false);
-    await hit(wrapper, 5, 1).trigger('click', { button: 0, ctrlKey: true });
-    expect(game.board).toBe(before);
-  });
-
+describe('tile menu and the board', () => {
   it('cancels a drag in progress when the menu opens', async () => {
     const game = createGame(smallPuzzle());
     const gesture = { onStart: vi.fn(), onMove: vi.fn(), onEnd: vi.fn(), onCancel: vi.fn() };
     const wrapper = mount(BoardView, {
-      props: { game, tiles: hotbarTiles(game.puzzle, 'row'), onPress: (e: PointerEvent) => trackGesture(e, gesture) },
+      props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row'), onPress: (e: PointerEvent) => trackGesture(e, gesture) },
       attachTo: document.body,
     });
     const zone = hit(wrapper, 5, 1).element;
@@ -270,15 +206,6 @@ describe('wall preview and click skip a state outside the set', () => {
     expect(game.board).not.toBe(before);
   });
 
-  it('brings the wall preview back when the menu closes', async () => {
-    const { wrapper } = setup();
-    await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
-    await openMenu(wrapper, 5);
-    expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
-    await items(wrapper)[0]!.trigger('keydown', { key: 'Escape' });
-    expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
-  });
-
   describe('on a finished cell', () => {
     const finished = async () => {
       const ctx = setup();
@@ -292,7 +219,6 @@ describe('wall preview and click skip a state outside the set', () => {
       const { wrapper } = await finished();
       expect(items(wrapper).map((i) => i.attributes('aria-disabled'))).toEqual([undefined, undefined, undefined, undefined]);
       expect(items(wrapper).map((i) => i.attributes('aria-current'))).toEqual(order().map((t) => (t === 6 ? 'true' : undefined)));
-      expect(items(wrapper).map((i) => i.classes('current'))).toEqual(order().map((t) => t === 6));
     });
 
     it('marks no tile on an unfinished cell', async () => {

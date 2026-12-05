@@ -7,8 +7,7 @@
  * before any body, so ink never lands on a body. Arms run slightly past the cell edge (OVERRUN) and the centre (OVERLAP).
  */
 import { computed } from 'vue';
-import { armShine, armStart as armStartFor, CAP, capShine, elbowPath, elbowShinePath, elbowTurns as elbowTurnsFor, OVERRUN } from './tileGeometry';
-import { turn } from './turn';
+import { armShine, armStart, CAP, capShine, elbowPath, elbowShinePath, elbowTurns, OVERRUN, turn } from './tileGeometry';
 import { DIRS, hasArm, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
 
 const props = defineProps<{ tile: Tile }>();
@@ -22,12 +21,18 @@ const COLOURS: Record<TileClass, string> = {
   T: 'var(--pipe-blue)',
 };
 
+/** Every outline is drawn before any body, so ink never lands on a body. */
+const LAYERS = [
+  { cls: 'outline pipe-outline', overrun: OVERRUN.outline },
+  { cls: 'body pipe-body', overrun: OVERRUN.body },
+] as const;
+
 const cls = computed(() => tileClass(props.tile));
 const colour = computed(() => COLOURS[cls.value]);
 const arms = computed<Dir[]>(() => DIRS.filter((d) => hasArm(props.tile, d)));
 const isElbow = computed(() => cls.value === 'L');
-const elbowTurns = computed(() => elbowTurnsFor(props.tile));
-const armStart = computed(() => armStartFor(cls.value));
+const turns = computed(() => elbowTurns(props.tile));
+const start = computed(() => armStart(cls.value));
 /** An arm whose highlight meets another arm's in the middle. A stub is open at the inner end. */
 const joined = computed(() => cls.value !== 'stub');
 </script>
@@ -42,21 +47,17 @@ const joined = computed(() => cls.value !== 'stub');
       <path d="M41 46 A10 10 0 0 1 50 40" class="hole-shine" />
     </template>
     <template v-else>
-      <g v-if="isElbow" :transform="turn(elbowTurns)">
-        <path :d="elbowPath(OVERRUN.outline)" class="outline pipe-outline" />
-      </g>
-      <g v-else>
-        <line v-for="d in arms" :key="d" x1="50" :y1="armStart" x2="50" :y2="-OVERRUN.outline" :transform="turn(d)" class="outline pipe-outline" />
-      </g>
-      <g v-if="isElbow" :transform="turn(elbowTurns)">
-        <path :d="elbowPath(OVERRUN.body)" class="body pipe-body" />
-      </g>
-      <g v-else>
-        <line v-for="d in arms" :key="d" x1="50" :y1="armStart" x2="50" :y2="-OVERRUN.body" :transform="turn(d)" class="body pipe-body" />
-      </g>
-      <path v-if="isElbow" data-elbow-shine :d="elbowShinePath(elbowTurns)" class="shine" />
+      <template v-for="layer in LAYERS" :key="layer.cls">
+        <g v-if="isElbow" :transform="turn(turns)">
+          <path :d="elbowPath(layer.overrun)" :class="layer.cls" />
+        </g>
+        <g v-else>
+          <line v-for="d in arms" :key="d" x1="50" :y1="start" x2="50" :y2="-layer.overrun" :transform="turn(d)" :class="layer.cls" />
+        </g>
+      </template>
+      <path v-if="isElbow" data-elbow-shine :d="elbowShinePath(turns)" class="shine" />
       <template v-else>
-        <line v-for="d in arms" :key="`s${d}`" v-bind="armShine(d, armStart, joined)" class="shine" />
+        <line v-for="d in arms" :key="`s${d}`" v-bind="armShine(d, start, joined)" class="shine" />
       </template>
       <template v-if="cls === 'stub'">
         <g v-for="d in arms" :key="`e${d}`" data-cap>

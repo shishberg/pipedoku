@@ -56,15 +56,13 @@ export function cellArms(puzzle: Puzzle, walls: Walls, cell: number): ArmQuad {
   return [n!, e!, s!, w!];
 }
 
+/** The tile whose arms are the pipes among `arms`. A ghost or a sealed wall has no arm. */
+export const pipeMask = (arms: ArmQuad): Tile => arms.reduce((mask, wall, d) => (wall === 'pipe' ? mask | (1 << d) : mask), 0);
+
 /** The tile a cell shows, or null while any of its walls is still ghosted. */
 export function finishedTile(puzzle: Puzzle, walls: Walls, cell: number): Tile | null {
-  let t = 0;
-  for (const d of DIRS) {
-    const w = walls[wallIndex(puzzle, cell, d)];
-    if (w === 'ghost') return null;
-    if (w === 'pipe') t |= 1 << d;
-  }
-  return t;
+  const arms = cellArms(puzzle, walls, cell);
+  return arms.includes('ghost') ? null : pipeMask(arms);
 }
 
 /** Every cell's finished tile, or null where it is not finished. */

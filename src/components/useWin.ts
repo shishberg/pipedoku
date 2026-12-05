@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { Game } from '../game/game';
-import { rippleSteps, waterWave, winTimeline, type WinView } from '../game/water';
+import { winView, type WinView } from '../game/water';
 
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -17,12 +17,12 @@ export function useWin(game: Game, hooks: { onSolved(): void; onCelebrate(): voi
   const timers: ReturnType<typeof setTimeout>[] = [];
   const clear = (): void => void timers.splice(0).forEach(clearTimeout);
 
+  const view = (start: number, animate: boolean): WinView =>
+    winView(game.puzzle.size, game.tiles.map((t) => t ?? 0), start, animate, reducedMotion());
+
   const stop = game.onSolved((cell) => {
-    const size = game.puzzle.size;
-    const tiles = game.tiles.map((t) => t ?? 0);
-    const wave = waterWave(size, tiles, cell);
-    const timeline = winTimeline(wave.max, size, reducedMotion());
-    playing.value = { animate: true, wave, ripples: rippleSteps(size, tiles, wave.dist), timeline };
+    const started = view(cell, true);
+    playing.value = started;
     waiting = true;
     hooks.onSolved();
     timers.push(
@@ -30,7 +30,7 @@ export function useWin(game: Game, hooks: { onSolved(): void; onCelebrate(): voi
         waiting = false;
         burst.value++;
         hooks.onCelebrate();
-      }, timeline.celebrateAt),
+      }, started.timeline.celebrateAt),
     );
   });
 
@@ -59,11 +59,7 @@ export function useWin(game: Game, hooks: { onSolved(): void; onCelebrate(): voi
   /** The board's win view: the playing one, or the finished state for a board solved before this page loaded. */
   const win = computed<WinView | null>(() => {
     if (!game.locked) return null;
-    if (playing.value) return playing.value;
-    const size = game.puzzle.size;
-    const tiles = game.tiles.map((t) => t ?? 0);
-    const wave = waterWave(size, tiles, 0);
-    return { animate: false, wave, ripples: rippleSteps(size, tiles, wave.dist), timeline: winTimeline(wave.max, size, true) };
+    return playing.value ?? view(0, false);
   });
 
   return { win, burst };

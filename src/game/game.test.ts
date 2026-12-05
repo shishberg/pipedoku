@@ -369,3 +369,61 @@ describe('createGame', () => {
     });
   });
 });
+
+describe('questions about a cell', () => {
+  it('says which cells are given and which walls are fixed', () => {
+    const g = createGame(smallPuzzle());
+    expect(g.isGiven(0)).toBe(true);
+    expect(g.isGiven(5)).toBe(false);
+    expect(g.isFixed(0, 0)).toBe(true);
+    expect(g.isFixed(1, 3)).toBe(true);
+    expect(g.isFixed(3, 1)).toBe(true);
+    expect(g.isFixed(5, 1)).toBe(false);
+  });
+
+  it('reads the four walls of a cell', () => {
+    const g = createGame(smallPuzzle());
+    expect(g.arms(5)).toEqual(ghosts);
+    g.cycleWall(5, 1);
+    expect(g.arms(5)).toEqual(['ghost', 'pipe', 'ghost', 'ghost']);
+    expect(g.arms(6)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
+  });
+
+  describe('canClear', () => {
+    it('is false for a cell with nothing to clear: a given, and an open cell with every wall ghosted or fixed', () => {
+      const g = createGame(smallPuzzle());
+      expect(g.canClear(0)).toBe(false);
+      expect(g.canClear(5)).toBe(false);
+      expect(g.canClear(1)).toBe(false);
+    });
+
+    it('is true once a wall the player may change is decided, and false again after the clear', () => {
+      const g = createGame(smallPuzzle());
+      g.cycleWall(5, 1);
+      expect(g.canClear(5)).toBe(true);
+      expect(g.canClear(6)).toBe(true);
+      g.clearCell(5);
+      expect(g.canClear(5)).toBe(false);
+    });
+
+    it('is false for a finished cell whose four walls are all fixed by givens', () => {
+      const puzzle = smallPuzzle();
+      puzzle.givens[1] = 12;
+      puzzle.givens[4] = 2;
+      puzzle.givens[6] = 1;
+      puzzle.givens[9] = 4;
+      const g = createGame(puzzle);
+      expect(g.tiles[5]).toBe(9);
+      expect(g.canClear(5)).toBe(false);
+    });
+
+    it('is false while the board is solved', () => {
+      const puzzle = fixturePuzzle('easy', 'canclear');
+      const g = createGame(puzzle);
+      solve(g);
+      const open = puzzle.givens.findIndex((t) => t === null);
+      expect(g.locked).toBe(true);
+      expect(g.canClear(open)).toBe(false);
+    });
+  });
+});

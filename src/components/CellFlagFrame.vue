@@ -9,7 +9,7 @@ defineProps<{ kind: CellFlag }>();
 </script>
 
 <template>
-  <g class="flag" :class="kind">
+  <g class="flag" :class="kind" :data-flag="kind">
     <rect x="5" y="5" width="90" height="90" rx="12" class="flag-fill" />
     <rect x="5" y="5" width="90" height="90" rx="12" class="flag-line" />
     <rect v-if="kind !== 'not-allowed'" x="5" y="5" width="90" height="90" rx="12" class="flag-dash" />

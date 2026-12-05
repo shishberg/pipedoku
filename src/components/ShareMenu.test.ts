@@ -193,17 +193,22 @@ describe('ShareMenu', () => {
     expect(menu(w).exists()).toBe(false);
   });
 
-  it('reopens without the copy field when the clipboard write fails after the menu has closed', async () => {
+  it.each([
+    ['before it reopens', true],
+    ['after it reopens', false],
+  ])('shows no copy field in a reopened menu when the clipboard write of an earlier choice fails %s', async (_, failFirst) => {
     let reject!: (e: Error) => void;
     setClipboard({ writeText: () => new Promise((_, r) => (reject = r)) });
     const w = setup();
     await openMenu(w);
     await items(w)[0]!.trigger('click');
     await w.setProps({ disabled: true });
-    reject(new Error('denied'));
-    await flushPromises();
     await w.setProps({ disabled: false });
+    if (failFirst) reject(new Error('denied'));
+    await flushPromises();
     await openMenu(w);
+    if (!failFirst) reject(new Error('denied'));
+    await flushPromises();
     expect(items(w)).toHaveLength(2);
     expect(w.find('[data-share-link]').exists()).toBe(false);
   });

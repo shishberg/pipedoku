@@ -22,8 +22,8 @@ const outline = computed(() => draftOutline(props.mask, props.origin, props.span
 
 <template>
   <g data-class="draft" :data-mask="mask">
-    <path :d="body" :fill="`url(#${hatch})`" class="draft-body" />
-    <path :d="outline" class="draft-outline" />
+    <path :d="body" :fill="`url(#${hatch})`" class="draft-body" data-draft-body />
+    <path :d="outline" class="draft-outline" data-draft-outline />
   </g>
 </template>
 

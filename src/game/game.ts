@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/puzzle';
-import { canPlaceOn, initialBoard, nextWall, tileWalls, wallIndex, type Wall, type Walls } from '../engine/board';
+import { canPlaceOn, cellArms, initialBoard, nextWall, tileWalls, wallIndex, type ArmQuad, type Wall, type Walls } from '../engine/board';
 import { validate, type Validation } from '../engine/validate';
 import { DIRS, type Dir, type Tile } from '../engine/tiles';
 
@@ -43,11 +43,19 @@ export interface Game {
   readonly locked: boolean;
   /** The tile each cell shows, or null while it still has a ghost wall. */
   readonly tiles: readonly (Tile | null)[];
+  /** True for a cell the puzzle fixes: the player cannot change it. */
+  isGiven(cell: number): boolean;
+  /** True when the wall on side `dir` of `cell` is decided by a given, so no click changes it. */
+  isFixed(cell: number, dir: Dir): boolean;
+  /** The four walls of `cell`. */
+  arms(cell: number): ArmQuad;
   cycleWall(cell: number, dir: Dir): void;
   /** False when a drop of `tile` on `cell` would be rejected. */
   canPlace(cell: number, tile: Tile): boolean;
   placeTile(cell: number, tile: Tile): void;
   clearCell(cell: number): void;
+  /** True when `clearCell` would change the board: some wall of `cell` that no given fixes is decided, and the board is not solved. */
+  canClear(cell: number): boolean;
   /** Resets the board to the givens. Undoable, unless the board is already initial. */
   reset(): void;
   /** Restores the board before the last edit or reset. Does nothing while `locked`. */
@@ -134,10 +142,14 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     get locked() {
       return locked.value;
     },
+    isGiven: (cell) => puzzle.givens[cell] !== null,
+    isFixed: (cell, dir) => initialBoard(puzzle)[wallIndex(puzzle, cell, dir)] !== 'ghost',
+    arms: (cell) => cellArms(puzzle, board.value, cell),
     cycleWall: (cell, dir) => edit(cell, (b) => cycleWall(puzzle, b, cell, dir)),
     canPlace: (cell, tile) => canPlaceOn(puzzle, board.value, cell, tile),
     placeTile: (cell, tile) => edit(cell, (b) => placeTile(puzzle, b, cell, tile)),
     clearCell: (cell) => edit(cell, (b) => clearCell(puzzle, b, cell)),
+    canClear: (cell) => !locked.value && clearCell(puzzle, board.value, cell) !== board.value,
     reset() {
       const next = initialBoard(puzzle);
       const prev = board.value;

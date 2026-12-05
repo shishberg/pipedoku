@@ -1,10 +1,14 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import type { CellWin } from '../game/water';
 import WaterArt from './WaterArt.vue';
 import { OVERRUN } from './tileGeometry';
 
-const water = (props: Record<string, unknown>) =>
-  mount({ components: { WaterArt }, props: ['p'], template: '<svg><WaterArt v-bind="p" /></svg>' }, { props: { p: { entry: null, animate: true, step: 100, delay: 300, ripple: null, ...props } } });
+const water = ({ tile, ...win }: { tile: number } & Partial<CellWin>) =>
+  mount(
+    { components: { WaterArt }, props: ['p'], template: '<svg><WaterArt :tile="p.tile" :win="p.win" /></svg>' },
+    { props: { p: { tile, win: { entry: null, animate: true, step: 100, delay: 300, ripple: null, bounce: null, ...win } } } },
+  );
 
 describe('WaterArt', () => {
   it('fills an arm from the edge it arrives by, and the others from the middle', () => {

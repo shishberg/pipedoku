@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, canPlaceOn, cellArms, finishedTile, initialBoard, nextWall, wallIndex, wallsFit, type Wall } from './board';
+import { canPlace, canPlaceOn, cellArms, finishedTile, initialBoard, nextWall, pipeMask, wallIndex, wallsFit, type Wall } from './board';
 import type { Puzzle } from './puzzle';
 
 /** 4x4, the four elbows, cell 0 is a given N+E elbow. */
@@ -239,5 +239,18 @@ describe('wallsFit', () => {
     const i = wallIndex(puzzle, 0, 1);
     walls[i] = walls[i] === 'pipe' ? 'none' : 'pipe';
     expect(wallsFit(puzzle, walls)).toBe(false);
+  });
+});
+
+describe('pipeMask', () => {
+  it('sets the bit of each pipe arm and ignores ghosts and sealed walls', () => {
+    expect(pipeMask(['pipe', 'none', 'pipe', 'ghost'])).toBe(5);
+    expect(pipeMask(['ghost', 'ghost', 'ghost', 'ghost'])).toBe(0);
+    expect(pipeMask(['none', 'pipe', 'none', 'pipe'])).toBe(10);
+  });
+
+  it('is the tile of a finished cell', () => {
+    const start = initialBoard(puzzle);
+    expect(pipeMask(cellArms(puzzle, start, 0))).toBe(finishedTile(puzzle, start, 0));
   });
 });

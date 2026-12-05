@@ -1,7 +1,8 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
-import { hotbarTiles, TOUCH_LIFT } from './components/placement';
+import { hotbarOrder } from './engine/hotbarOrder';
+import { TOUCH_LIFT } from './components/placement';
 import { canPlace, neighbourCell } from './engine/board';
 import { localDateString } from './engine/daily';
 import { createStore, type Store } from './game/storage';
@@ -9,7 +10,7 @@ import { fixturePuzzle, memoryBackend } from './game/testing';
 
 const puzzle = fixturePuzzle('easy', 'play-seed');
 const open = puzzle.givens.flatMap((g, i) => (g === null ? [i] : []));
-const tiles = hotbarTiles(puzzle, 'row');
+const tiles = hotbarOrder(puzzle.tiles, 'row');
 /** Open cells with no given beside them, so a drop or click on them is never blocked by a fixed wall. */
 const frees = open.filter((c) => ([0, 1, 2, 3] as const).every((d) => puzzle.givens[neighbourCell(puzzle, c, d)] === null));
 
@@ -393,9 +394,9 @@ describe('pointer drags', () => {
 
   it('sizes the drag preview from the board width, not from the first cell', async () => {
     const { wrapper } = await start();
-    const svg = wrapper.find('[data-board] [data-art]').element.closest('svg')!;
-    const span = svg.getAttribute('viewBox')!.split(' ').map(Number)[2]!;
-    svg.getBoundingClientRect = () => ({ width: span, height: span, x: 0, y: 0, top: 0, left: 0, right: span, bottom: span, toJSON: () => ({}) });
+    const grid = wrapper.find('[data-board] [role="grid"]').element;
+    const width = 100 * puzzle.size;
+    grid.getBoundingClientRect = () => ({ width, height: width, x: 0, y: 0, top: 0, left: 0, right: width, bottom: width, toJSON: () => ({}) });
     wrapper.find('[data-gridcell="0"]').element.getBoundingClientRect = () => ({ width: 1 }) as DOMRect;
     stubElementFromPoint(wrapper, frees[0]!);
     slot(wrapper, 0).element.dispatchEvent(pointer('pointerdown', 100, 400));

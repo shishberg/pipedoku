@@ -1,34 +1,32 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
-import { DIRS, opposite, tileLabel, type Dir, type Tile } from '../engine/tiles';
-import { cellArms, finishedTile, initialBoard, neighbourCell, nextWall, wallIndex, type ArmQuad } from '../engine/board';
-import { tileFits } from '../engine/fit';
+import { DIRS, type Dir, type Tile } from '../engine/tiles';
+import type { ArmQuad } from '../engine/board';
 import BoardFrame from './BoardFrame.vue';
 import CellFlagFrame from './CellFlagFrame.vue';
-import CellView, { type CellFlag, type CellWin } from './CellView.vue';
+import CellView, { type CellFlag } from './CellView.vue';
 import HatchPattern from './HatchPattern.vue';
-import TileArt from './TileArt.vue';
+import TileMenu from './TileMenu.vue';
+import WallPreview from './WallPreview.vue';
 import type { WinView } from '../game/water';
-import { CELL, cellOrigin } from './placement';
-import { draftBody, draftOutline, wallMark } from './sketch';
-import { usePopupMenu } from './popup';
-import { cancelActiveGestures } from './pointerGesture';
-import { turn } from './turn';
+import { CELL, cellOrigin, cellTransform, wrapCopies } from './boardGeometry';
+import { keyShortcuts, onCellKeydown } from './cellKeys';
+import { useGridFocus } from './gridFocus';
+import type { Placing } from './placement';
+import { cancelActiveGestures, isSecondary } from './pointerGesture';
 
 const props = withDefaults(
   defineProps<{
     game: Game;
     /** The hotbar's tile order: key 1 places the first, key 0 the tenth. */
     tiles: readonly Tile[];
-    armed?: Tile | null;
-    hover?: number | null;
-    /** True while a drop on the hovered cell would be rejected. */
-    blocked?: boolean;
+    /** The tile being placed, and the cell a drag of it is over. While a tile is armed and nothing drags, the cell under the mouse stands in. */
+    placing?: Placing | null;
     /** Set while the board is solved: draws the water, and the win animation when it says to. */
     win?: WinView | null;
   }>(),
-  { armed: null, hover: null, blocked: false, win: null },
+  { placing: null, win: null },
 );
 const emit = defineEmits<{ press: [event: PointerEvent, cell: number] }>();
 
@@ -38,10 +36,6 @@ const DIR_NAMES = ['north', 'east', 'south', 'west'];
 const ARM_WORDS = { ghost: 'undecided', pipe: 'pipe', none: 'empty' };
 /** Triangles from the cell centre to each edge, in N, E, S, W order. */
 const ZONES = ['0,0 100,0 50,50', '100,0 100,100 50,50', '100,100 0,100 50,50', '0,100 0,0 50,50'];
-const ARROW_DIR: Record<string, Dir> = { ArrowUp: 0, ArrowRight: 1, ArrowDown: 2, ArrowLeft: 3 };
-const SHORTCUTS = 'ArrowUp ArrowRight ArrowDown ArrowLeft Shift+ArrowUp Shift+ArrowRight Shift+ArrowDown Shift+ArrowLeft Backspace Delete';
-/** The digit keys that place a tile: 1 to 9, then 0 for the tenth. */
-const digitKeys = (n: number): string[] => Array.from({ length: Math.min(n, 10) }, (_, i) => String((i + 1) % 10));
 
 const uid = useId();
 const clipId = `${uid}-clip`;
@@ -51,43 +45,15 @@ const cellId = (i: number): string => `${uid}-cell${i}`;
 const size = computed(() => props.game.puzzle.size);
 const span = computed(() => size.value * CELL);
 const gridBox = computed(() => `0 0 ${span.value} ${span.value}`);
+const total = computed(() => span.value + 2 * STRIP);
 /** Where the cells sit inside the strip-padded picture: the hit layer's box, in percent of the picture. */
 const hitBox = computed(() => {
-  const total = span.value + 2 * STRIP;
-  const edge = `${(STRIP / total) * 100}%`;
-  const side = `${(span.value / total) * 100}%`;
+  const edge = `${(STRIP / total.value) * 100}%`;
+  const side = `${(span.value / total.value) * 100}%`;
   return { left: edge, top: edge, width: side, height: side };
 });
-const viewBox = computed(() => `${-STRIP} ${-STRIP} ${span.value + 2 * STRIP} ${span.value + 2 * STRIP}`);
-const origin = (i: number): string => {
-  const o = cellOrigin(i, size.value);
-  return `translate(${o.x} ${o.y})`;
-};
-
-/** The strip is shallower than a cell, so only cells on the opposite edge show in it: each is reused at its wrapped positions. */
-const wrapCopies = computed(() => {
-  const n = size.value;
-  const copies: { key: string; i: number; x: number; y: number }[] = [];
-  for (let i = 0; i < n * n; i++) {
-    const col = i % n;
-    const row = Math.floor(i / n);
-    const dxs = [0, ...(col === n - 1 ? [-1] : []), ...(col === 0 ? [1] : [])];
-    const dys = [0, ...(row === n - 1 ? [-1] : []), ...(row === 0 ? [1] : [])];
-    for (const dx of dxs) for (const dy of dys) if (dx !== 0 || dy !== 0) copies.push({ key: `${i}:${dx}:${dy}`, i, x: dx * span.value, y: dy * span.value });
-  }
-  return copies;
-});
-
-const initial = computed(() => initialBoard(props.game.puzzle));
-const isGiven = (cell: number): boolean => props.game.puzzle.givens[cell] !== null;
-/** Each cell's four walls. A cell whose walls did not change keeps its previous array, so its CellView sees identical props. */
-const armsByCell = computed<ArmQuad[]>((prev) =>
-  Array.from({ length: size.value * size.value }, (_, cell) => {
-    const arms = cellArms(props.game.puzzle, props.game.board, cell);
-    const old = prev?.[cell];
-    return old !== undefined && old.every((w, d) => w === arms[d]) ? old : arms;
-  }),
-);
+const viewBox = computed(() => `${-STRIP} ${-STRIP} ${total.value} ${total.value}`);
+const wrap = computed(() => wrapCopies(size.value));
 
 const flagsByCell = computed(() => {
   const flags = new Map<number, CellFlag[]>();
@@ -99,185 +65,106 @@ const flagsByCell = computed(() => {
   return flags;
 });
 
-/** The wall under the mouse, as the cell and side it was entered from. */
-const hoverWall = ref<{ cell: number; dir: Dir } | null>(null);
-/** True while the mouse button is down on the hovered wall: the preview answers the press. */
-const pressed = ref(false);
-/** The cell under the mouse while a hotbar tile is armed: tapping it would place the tile. */
-const hoverCell = ref<number | null>(null);
-/** The hit zones go away when the board locks, and a reset or a new puzzle must not bring a stale hover back. */
-watch(
-  () => [props.game, props.game.locked],
-  () => {
-    hoverWall.value = null;
-    hoverCell.value = null;
-    pressed.value = false;
-    closeMenu();
-  },
-);
-/** The cell to mark as a drop target: the one a hotbar drag is over, or the one the mouse is over while a tile is armed. */
-const dropTarget = computed(() => {
-  if (props.hover !== null) return { cell: props.hover, blocked: props.blocked };
-  if (props.armed === null || hoverCell.value === null) return null;
-  return { cell: hoverCell.value, blocked: !props.game.canPlace(hoverCell.value, props.armed) };
-});
-/** The two arms that make up the hovered wall: this side of the cell and the neighbour's facing side. A click on the wall changes both. */
-const wallZones = computed(() => {
-  const w = hoverWall.value;
-  if (w === null || menuOpen.value || props.game.locked || props.hover !== null || props.armed !== null) return null;
-  const other = neighbourCell(props.game.puzzle, w.cell, w.dir);
-  const next = nextWall(props.game.puzzle, props.game.board, w.cell, w.dir);
-  return [
-    { cell: w.cell, dir: w.dir },
-    { cell: other, dir: opposite(w.dir) },
-  ].map((z) => {
-    const at = cellOrigin(z.cell, size.value);
-    // A pipe is previewed as just this arm, with the lone-arm pencil shape. The cell's other arms are not redrawn.
-    return {
-      ...z,
-      next,
-      mark: wallMark(z.dir, at, span.value),
-      body: next === 'pipe' ? draftBody(1 << z.dir, at, span.value) : '',
-      outline: next === 'pipe' ? draftOutline(1 << z.dir, at, span.value) : '',
-    };
-  });
-});
-/** The wall is drawn at every wrapped offset, so the part that falls in the strip shows too. */
-const wallOffsets = computed(() => {
-  const out: { x: number; y: number }[] = [];
-  for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) out.push({ x: dx * span.value, y: dy * span.value });
-  return out;
-});
-const isFixed = (cell: number, dir: Dir): boolean => initial.value[wallIndex(props.game.puzzle, cell, dir)] !== 'ghost';
-function enter(e: PointerEvent, cell: number, dir: Dir): void {
-  const mouse = e.pointerType === 'mouse';
-  hoverWall.value = mouse && !isFixed(cell, dir) ? { cell, dir } : null;
-  hoverCell.value = mouse ? cell : null;
-  pressed.value = false;
-}
-function leave(): void {
-  hoverWall.value = null;
-  hoverCell.value = null;
-  pressed.value = false;
-}
-function leavePress(): void {
-  pressed.value = false;
-}
-/** A press or click that opens the context menu rather than acting on the board: the right button, or Ctrl+click on macOS. */
-const secondary = (e: MouseEvent): boolean => e.button !== 0 || e.ctrlKey;
-function press(e: PointerEvent, cell: number, dir: Dir): void {
-  if (e.pointerType === 'mouse' && secondary(e)) return;
-  pressed.value = e.pointerType === 'mouse' && !isFixed(cell, dir);
-  if (pressed.value) {
-    // A drag can end somewhere that never sees the zone's own pointerup.
-    window.addEventListener('pointerup', leavePress, { once: true });
-    window.addEventListener('pointercancel', leavePress, { once: true });
-  }
-  emit('press', e, cell);
-}
-const cellWins = computed<(CellWin | null)[]>(() => {
-  const w = props.win;
-  const n = size.value;
-  return Array.from({ length: n * n }, (_, i) => {
-    if (!w) return null;
-    const t = w.timeline;
-    const motion = w.animate && !t.reduced;
-    return {
-      animate: w.animate,
-      step: motion ? t.step : 0,
-      delay: motion ? Math.max(w.wave.dist[i]!, 0) * t.step : 0,
-      entry: w.wave.entry[i] ?? null,
-      ripple: w.ripples[i] ?? null,
-      bounce: motion ? { delay: t.bounceStart + ((i % n) + Math.floor(i / n)) * t.stagger, duration: t.bounceDuration } : null,
-    };
-  });
-});
 const noFlags: readonly CellFlag[] = [];
-/** Cells with a violation, each with the cell's top-left corner, for the flag layer. */
-const flaggedCells = computed(() =>
-  [...flagsByCell.value].map(([cell, flags]) => ({ cell, flags, x: (cell % size.value) * CELL, y: Math.floor(cell / size.value) * CELL })),
+const cellLabel = (cell: number, arms: ArmQuad): string => {
+  const where = `row ${Math.floor(cell / size.value) + 1} column ${(cell % size.value) + 1}`;
+  if (props.game.isGiven(cell)) return `${where}, given`;
+  return `${where}, ${DIRS.map((d) => `${DIR_NAMES[d]} ${ARM_WORDS[arms[d]]}`).join(', ')}`;
+};
+interface BoardCell {
+  i: number;
+  transform: string;
+  given: boolean;
+  label: string;
+  /** A cell whose walls did not change keeps its previous array, so its CellView sees identical props. */
+  arms: ArmQuad;
+  tile: Tile | null;
+  flags: readonly CellFlag[];
+}
+/** What the template draws for each cell. It does not depend on the pointer, so moving the mouse over the board leaves it alone. */
+const cells = computed<BoardCell[]>((prev) =>
+  Array.from({ length: size.value * size.value }, (_, i) => {
+    const now = props.game.arms(i);
+    const old = prev?.[i]?.arms;
+    const arms = old !== undefined && old.every((w, d) => w === now[d]) ? old : now;
+    return {
+      i,
+      transform: cellTransform(i, size.value),
+      given: props.game.isGiven(i),
+      label: cellLabel(i, arms),
+      arms,
+      tile: props.game.tiles[i] ?? null,
+      flags: flagsByCell.value.get(i) ?? noFlags,
+    };
+  }),
 );
+const rows = computed(() => Array.from({ length: size.value }, (_, r) => cells.value.slice(r * size.value, (r + 1) * size.value)));
+/** Cells with a violation, each with the cell's top-left corner, for the flag layer. */
+const flaggedCells = computed(() => [...flagsByCell.value].map(([cell, flags]) => ({ cell, flags, ...cellOrigin(cell, size.value) })));
 /** The wrap strip's copies of the flagged cells, at their wrapped positions. */
 const flaggedCopies = computed(() =>
-  wrapCopies.value.flatMap((c) => {
-    const f = flaggedCells.value.find((e) => e.cell === c.i);
+  wrap.value.flatMap((c) => {
+    const f = flaggedCells.value.find((e) => e.cell === c.cell);
     return f ? [{ key: c.key, cell: f.cell, flags: f.flags, x: f.x + c.x, y: f.y + c.y }] : [];
   }),
 );
 
-const cellLabel = (i: number): string => {
-  const where = `row ${Math.floor(i / size.value) + 1} column ${(i % size.value) + 1}`;
-  if (isGiven(i)) return `${where}, given`;
-  const arms = armsByCell.value[i]!;
-  return `${where}, ${DIRS.map((d) => `${DIR_NAMES[d]} ${ARM_WORDS[arms[d]]}`).join(', ')}`;
-};
+/** What the mouse is over: the cell and side it entered from, and whether its button is down. Touch and pen leave it null. */
+const pointer = ref<{ cell: number; dir: Dir; pressed: boolean } | null>(null);
+/** The cell the tile menu is for, and the cell's element, which it hangs from. */
+const menu = ref<{ cell: number; anchor: HTMLElement } | null>(null);
+/** The hit zones go away when the board locks, and a reset or a new puzzle must not bring a stale hover back. */
+watch(
+  () => [props.game, props.game.locked],
+  () => {
+    pointer.value = null;
+    menu.value = null;
+  },
+);
+/** The wall under the mouse, unless a given fixes it. */
+const hoverWall = computed(() => (pointer.value && !props.game.isFixed(pointer.value.cell, pointer.value.dir) ? pointer.value : null));
+const showWallPreview = computed(() => hoverWall.value !== null && menu.value === null && !props.game.locked && props.placing === null);
+/** True while the mouse button is down on the hovered wall: the preview answers the press. */
+const pressed = computed(() => pointer.value?.pressed ?? false);
+/** The cell to mark as a drop target: the one a drag is over, or the one the mouse is over while a tile is armed. */
+const dropCell = computed(() => (props.placing === null ? null : props.placing.drag ? props.placing.drag.cell : (pointer.value?.cell ?? null)));
+const dropTarget = computed(() => (dropCell.value === null ? null : { cell: dropCell.value, blocked: !props.game.canPlace(dropCell.value, props.placing!.tile) }));
 
-const root = ref<HTMLElement | null>(null);
-/** The one cell that is a tab stop. */
-const focused = ref(0);
-
-function moveFocus(from: number, dir: Dir): void {
-  focused.value = neighbourCell(props.game.puzzle, from, dir);
-  root.value?.querySelector<HTMLElement>(`[data-gridcell="${focused.value}"]`)?.focus();
+function enter(e: PointerEvent, cell: number, dir: Dir): void {
+  pointer.value = e.pointerType === 'mouse' ? { cell, dir, pressed: false } : null;
 }
-
-function onKeydown(e: KeyboardEvent, i: number): void {
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
-  const dir = ARROW_DIR[e.key];
-  if (dir !== undefined) {
-    e.preventDefault();
-    if (e.shiftKey) props.game.cycleWall(i, dir);
-    else moveFocus(i, dir);
-  } else if (e.key === 'Backspace' || e.key === 'Delete') {
-    e.preventDefault();
-    props.game.clearCell(i);
-  } else if (/^[0-9]$/.test(e.key)) {
-    const tile = props.tiles[(Number(e.key) + 9) % 10];
-    if (tile !== undefined) {
-      e.preventDefault();
-      props.game.placeTile(i, tile);
-    }
+function leave(): void {
+  pointer.value = null;
+}
+function release(): void {
+  if (pointer.value?.pressed) pointer.value = { ...pointer.value, pressed: false };
+}
+function press(e: PointerEvent, cell: number, dir: Dir): void {
+  const mouse = e.pointerType === 'mouse';
+  if (mouse && isSecondary(e)) return;
+  if (mouse && !props.game.isFixed(cell, dir) && pointer.value) {
+    pointer.value = { ...pointer.value, pressed: true };
+    // A drag can end somewhere that never sees the zone's own pointerup.
+    window.addEventListener('pointerup', release, { once: true });
+    window.addEventListener('pointercancel', release, { once: true });
   }
+  emit('press', e, cell);
 }
-
 function tap(e: MouseEvent, cell: number, dir: Dir): void {
-  if (secondary(e)) return;
-  if (props.armed === null) props.game.cycleWall(cell, dir);
-  else props.game.placeTile(cell, props.armed);
+  if (isSecondary(e)) return;
+  if (props.placing === null) props.game.cycleWall(cell, dir);
+  else props.game.placeTile(cell, props.placing.tile);
 }
-/** The cell the tile menu is for. */
-const menuCell = ref<number | null>(null);
-const cellEl = (cell: number | null): HTMLElement | null => root.value?.querySelector<HTMLElement>(`[data-gridcell="${cell}"]`) ?? null;
-/** The menu hangs from its cell, and focus returns there. */
-const { el: menuEl, open: menuOpen, style: menuStyle, show, close: closeMenu, onKeydown: onMenuKeydown, onFocusOut: onMenuFocusOut } = usePopupMenu({
-  anchor: () => cellEl(menuCell.value),
-});
-/** Every tile in hotbar order, and whether it fits the menu's cell. Follows the board, so an undo while the menu is open stays correct. */
-const menuItems = computed(() => {
-  const cell = menuCell.value;
-  if (!menuOpen.value || cell === null) return [];
-  const current = finishedTile(props.game.puzzle, props.game.board, cell);
-  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, cell, tile), current: tile === current }));
-});
-
-const focusCell = (cell: number): void => cellEl(cell)?.focus();
-
 function openMenu(e: MouseEvent, cell: number): void {
-  if (props.game.locked || isGiven(cell)) return;
+  if (props.game.locked || props.game.isGiven(cell)) return;
   e.preventDefault();
   cancelActiveGestures();
-  pressed.value = false;
-  menuCell.value = cell;
-  const enabled = (b: HTMLElement): boolean => b.getAttribute('aria-disabled') !== 'true';
-  void show((buttons) => buttons.find((b) => b.getAttribute('aria-current') === 'true' && enabled(b)) ?? buttons.find(enabled));
+  release();
+  menu.value = { cell, anchor: e.currentTarget as HTMLElement };
 }
 
-function choose(tile: Tile, fits: boolean): void {
-  const cell = menuCell.value;
-  if (!fits || cell === null) return;
-  props.game.placeTile(cell, tile); // a no-op on the current tile: the board is unchanged, so no undo step
-  closeMenu(true);
-}
+const root = ref<HTMLElement | null>(null);
+const { focused, moveFocus } = useGridFocus(root, () => props.game.puzzle);
 </script>
 
 <template>
@@ -286,31 +173,31 @@ function choose(tile: Tile, fits: boolean): void {
       <svg :viewBox="viewBox" class="art" aria-hidden="true">
         <defs>
           <clipPath :id="clipId">
-            <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" />
+            <rect :x="-STRIP" :y="-STRIP" :width="total" :height="total" />
           </clipPath>
           <HatchPattern :id="hatchId" />
         </defs>
-        <rect :x="-STRIP" :y="-STRIP" :width="span + 2 * STRIP" :height="span + 2 * STRIP" class="strip" />
+        <rect :x="-STRIP" :y="-STRIP" :width="total" :height="total" class="strip" />
         <g data-wrap :clip-path="`url(#${clipId})`" opacity="0.4" pointer-events="none" aria-hidden="true">
-          <use v-for="c in wrapCopies" :key="c.key" :href="`#${cellId(c.i)}`" :x="c.x" :y="c.y" />
+          <use v-for="c in wrap" :key="c.key" :href="`#${cellId(c.cell)}`" :x="c.x" :y="c.y" />
           <g v-for="c in flaggedCopies" :key="c.key" :data-flag-cell="c.cell" :transform="`translate(${c.x} ${c.y})`">
             <CellFlagFrame v-for="f in c.flags" :key="f" :kind="f" />
           </g>
         </g>
         <g data-art>
           <CellView
-            v-for="i in size * size"
-            :id="cellId(i - 1)"
-            :key="i"
-            :transform="origin(i - 1)"
-            :index="i - 1"
+            v-for="c in cells"
+            :id="cellId(c.i)"
+            :key="c.i"
+            :transform="c.transform"
+            :index="c.i"
             :size="size"
             :hatch="hatchId"
-            :arms="armsByCell[i - 1]!"
-            :tile="game.tiles[i - 1] ?? null"
-            :given="isGiven(i - 1)"
-            :flags="flagsByCell.get(i - 1) ?? noFlags"
-            :win="cellWins[i - 1]"
+            :arms="c.arms"
+            :tile="c.tile"
+            :given="c.given"
+            :flags="c.flags"
+            :win="win?.cells[c.i]"
           />
         </g>
         <g data-flags pointer-events="none">
@@ -318,31 +205,12 @@ function choose(tile: Tile, fits: boolean): void {
             <CellFlagFrame v-for="f in c.flags" :key="f" :kind="f" />
           </g>
         </g>
-        <g v-if="wallZones" data-wall-hover :data-pressed="pressed || undefined" :clip-path="`url(#${clipId})`" pointer-events="none">
-          <g v-for="o in wallOffsets" :key="`${o.x}:${o.y}`" :transform="`translate(${o.x} ${o.y})`">
-            <g v-if="wallZones[0]!.next === 'pipe'" class="fills">
-              <path v-for="z in wallZones" :key="z.cell" :transform="origin(z.cell)" :d="z.body" />
-            </g>
-            <g
-              v-for="z in wallZones"
-              :key="z.cell"
-              :data-wall-half="z.cell"
-              :data-dir="z.dir"
-              :data-next="z.next"
-              :transform="`${origin(z.cell)} ${z.next === 'ghost' ? turn(z.dir) : ''}`"
-              class="next"
-            >
-              <path v-if="z.next === 'pipe'" :d="z.outline" class="side" />
-              <path v-else-if="z.next === 'none'" :d="z.mark" class="mark" />
-              <path v-else d="M32 0V32M68 0V32" class="dash" />
-            </g>
-          </g>
-        </g>
+        <WallPreview v-if="showWallPreview" :game="game" :wall="hoverWall!" :pressed="pressed" :clip="clipId" />
         <rect
           v-if="dropTarget"
           data-drop-target
           :data-blocked="dropTarget.blocked || undefined"
-          :transform="origin(dropTarget.cell)"
+          :transform="cellTransform(dropTarget.cell, size)"
           x="3"
           y="3"
           width="94"
@@ -357,44 +225,44 @@ function choose(tile: Tile, fits: boolean): void {
         ref="root"
         :viewBox="gridBox"
         class="grid"
-        :class="{ armed: armed !== null }"
+        :class="{ armed: placing !== null }"
         :style="hitBox"
         role="grid"
         aria-label="Pipedoku board"
-        :aria-keyshortcuts="[SHORTCUTS, ...digitKeys(tiles.length)].join(' ')"
+        :aria-keyshortcuts="keyShortcuts(tiles.length)"
       >
         <g class="hits" role="presentation">
-          <g v-for="row in size" :key="row" role="row">
+          <g v-for="(row, r) in rows" :key="r" role="row">
             <g
-              v-for="col in size"
-              :key="col"
-              :data-gridcell="(row - 1) * size + col - 1"
-              :transform="origin((row - 1) * size + col - 1)"
+              v-for="c in row"
+              :key="c.i"
+              :data-gridcell="c.i"
+              :transform="c.transform"
               role="gridcell"
-              :aria-label="cellLabel((row - 1) * size + col - 1)"
-              :tabindex="focused === (row - 1) * size + col - 1 ? 0 : -1"
+              :aria-label="c.label"
+              :tabindex="focused === c.i ? 0 : -1"
               class="cell"
-              @focus="focused = (row - 1) * size + col - 1"
-              @keydown="onKeydown($event, (row - 1) * size + col - 1)"
-              @contextmenu="openMenu($event, (row - 1) * size + col - 1)"
+              @focus="focused = c.i"
+              @keydown="onCellKeydown($event, c.i, game, tiles, moveFocus)"
+              @contextmenu="openMenu($event, c.i)"
             >
-              <template v-if="!game.locked && !isGiven((row - 1) * size + col - 1)">
+              <template v-if="!game.locked && !c.given">
                 <polygon
                   v-for="d in DIRS"
                   :key="d"
                   :points="ZONES[d]"
                   data-hit
-                  :data-cell="(row - 1) * size + col - 1"
+                  :data-cell="c.i"
                   :data-dir="d"
                   aria-hidden="true"
                   class="hit"
-                  :class="{ fixed: isFixed((row - 1) * size + col - 1, d) }"
-                  @pointerdown="press($event, (row - 1) * size + col - 1, d)"
-                  @pointerup="leavePress"
-                  @pointercancel="leavePress"
-                  @pointerenter="enter($event, (row - 1) * size + col - 1, d)"
+                  :class="{ fixed: game.isFixed(c.i, d) }"
+                  @pointerdown="press($event, c.i, d)"
+                  @pointerup="release"
+                  @pointercancel="release"
+                  @pointerenter="enter($event, c.i, d)"
                   @pointerleave="leave"
-                  @click="tap($event, (row - 1) * size + col - 1, d)"
+                  @click="tap($event, c.i, d)"
                 />
               </template>
               <g data-focus-ring class="ring" pointer-events="none">
@@ -405,35 +273,7 @@ function choose(tile: Tile, fits: boolean): void {
           </g>
         </g>
       </svg>
-      <div
-        v-if="menuOpen"
-        ref="menuEl"
-        class="popup menu"
-        role="menu"
-        aria-label="Place a tile"
-        :style="menuStyle"
-        @keydown="onMenuKeydown"
-        @focusout="onMenuFocusOut"
-        @contextmenu.prevent
-      >
-        <button
-          v-for="item in menuItems"
-          :key="item.tile"
-          type="button"
-          role="menuitem"
-          class="popup-item item"
-          :class="{ out: !item.fits, current: item.current }"
-          :aria-label="tileLabel(item.tile)"
-          :aria-disabled="!item.fits || undefined"
-          :aria-current="item.current || undefined"
-          tabindex="-1"
-          @click="choose(item.tile, item.fits)"
-        >
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <TileArt :tile="item.tile" />
-          </svg>
-        </button>
-      </div>
+      <TileMenu v-if="menu" :key="menu.cell" v-bind="menu" :game="game" :tiles="tiles" @close="menu = null" />
     </div>
   </BoardFrame>
 </template>
@@ -503,70 +343,5 @@ function choose(tile: Tile, fits: boolean): void {
 }
 .armed .hit.fixed {
   cursor: pointer;
-}
-/* A ghosted preview of what a click draws next. */
-.next {
-  fill: none;
-  stroke: var(--accent);
-  stroke-linecap: round;
-  opacity: 0.8;
-}
-/* The halves overlap at the cell edge, so the translucency is on the group of both, not on each. */
-.fills {
-  fill: var(--accent);
-  opacity: 0.35;
-}
-.next .side {
-  stroke-width: 3.5;
-}
-.next .dash {
-  stroke-width: 3;
-  stroke-dasharray: 6 6;
-}
-.next .mark {
-  stroke-width: 4.5;
-}
-[data-pressed] .next {
-  opacity: 1;
-}
-[data-pressed] .fills {
-  opacity: 0.55;
-}
-.menu {
-  display: grid;
-  grid-template-columns: repeat(5, 44px);
-  gap: 6px;
-}
-.item {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-.item svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-/* Faded to 35% part by part rather than with the button's own opacity, so the focus ring keeps full strength. */
-.item.out {
-  cursor: not-allowed;
-  background: color-mix(in srgb, var(--surface) 35%, transparent);
-  border-color: color-mix(in srgb, var(--ink) 35%, transparent);
-  box-shadow: none;
-}
-/* The finished cell's own tile: a thick ink ring outside the border. The focus ring keeps its usual offset and covers the ring's outer edge, so it stays inside the menu's padding. */
-.item.current {
-  box-shadow: 0 0 0 3px var(--ink);
-}
-.item.current:not(.out) {
-  background: var(--accent);
-}
-.item.current.out {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 35%, transparent);
-}
-.item.out svg {
-  opacity: 0.35;
 }
 </style>

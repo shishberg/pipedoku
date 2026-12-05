@@ -92,6 +92,9 @@ const MAX_STEP = 120;
 const STAGGER = 22;
 const BOUNCE = 420;
 
+/** The diagonal a cell sits on: the bounce starts on one diagonal after another from the top-left. */
+const diagonal = (cell: number, size: number): number => (cell % size) + Math.floor(cell / size);
+
 /** The win sequence: water, then a staggered bounce, then the celebration. Reduced motion is one short fade. */
 export function winTimeline(maxDist: number, size: number, reduced: boolean): Timeline {
   if (reduced) {
@@ -100,16 +103,48 @@ export function winTimeline(maxDist: number, size: number, reduced: boolean): Ti
   const step = Math.min(MAX_STEP, Math.floor(WATER_BUDGET / (maxDist + 2)));
   const waterEnd = step * (maxDist + 2);
   const bounceStart = waterEnd + 60;
-  const bounceEnd = bounceStart + STAGGER * 2 * (size - 1) + BOUNCE;
+  const bounceEnd = bounceStart + STAGGER * diagonal(size * size - 1, size) + BOUNCE;
   const celebrateAt = bounceEnd - 260;
   return { reduced, step, waterEnd, bounceStart, stagger: STAGGER, bounceDuration: BOUNCE, celebrateAt, total: bounceEnd };
 }
 
-/** What the board needs to draw a win: the water's route, the empty tiles' splashes, and the timing. */
-export interface WinView {
-  /** False shows the finished state with no motion. */
+/** How a solved cell looks: its water, and its bounce when the win is playing. */
+export interface CellWin {
+  /** False draws only the finished water. */
   animate: boolean;
-  wave: Wave;
-  ripples: (number | null)[];
+  /** Milliseconds each cell takes to fill, and when this cell starts. */
+  step: number;
+  delay: number;
+  /** The arm the water arrives through, or null where it starts. */
+  entry: Dir | null;
+  /** For an empty tile, the step at which its splash happens. */
+  ripple: number | null;
+  bounce: { delay: number; duration: number } | null;
+}
+
+/** What the board needs to draw a win: every cell's look, and the timing the celebration follows. */
+export interface WinView {
+  animate: boolean;
+  cells: CellWin[];
   timeline: Timeline;
+}
+
+/**
+ * The win of a solved board whose cells hold `tiles`, with the water starting at `start`. Without `animate` it is the finished
+ * state with no motion. Reduced motion keeps the water but drops the fill timing and the bounce.
+ */
+export function winView(size: number, tiles: readonly Tile[], start: number, animate: boolean, reducedMotion: boolean): WinView {
+  const wave = waterWave(size, tiles, start);
+  const ripples = rippleSteps(size, tiles, wave.dist);
+  const timeline = winTimeline(wave.max, size, !animate || reducedMotion);
+  const moving = !timeline.reduced;
+  const cells = tiles.map((_, cell): CellWin => ({
+    animate,
+    step: timeline.step,
+    delay: moving ? Math.max(wave.dist[cell]!, 0) * timeline.step : 0,
+    entry: wave.entry[cell] ?? null,
+    ripple: ripples[cell] ?? null,
+    bounce: moving ? { delay: timeline.bounceStart + diagonal(cell, size) * timeline.stagger, duration: timeline.bounceDuration } : null,
+  }));
+  return { animate, cells, timeline };
 }

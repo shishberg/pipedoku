@@ -3,8 +3,8 @@
  * position on the board, not of the cell it is drawn in: two cells that share an edge compute the same offset for the same
  * point, so their lines still meet, and a redraw never makes a line jump.
  */
-import { PIPE_WIDTH } from './tileGeometry';
-import type { Dir } from '../engine/tiles';
+import { PIPE_HI, PIPE_LO, round } from './tileGeometry';
+import { DIRS, hasArm, type Dir } from '../engine/tiles';
 
 export interface Pt { x: number; y: number }
 
@@ -46,14 +46,12 @@ export function jitter(x: number, y: number, span: number): Pt {
   return { x: noise(x, y, period, 0) * AMPLITUDE, y: noise(x, y, period, 1) * AMPLITUDE };
 }
 
-const r2 = (n: number): number => Math.round(n * 100) / 100;
-
 /** Cell-local points, cut into pieces and moved by the jitter of where they sit on the board. `origin` is the cell's top-left corner. */
 function sketch(points: readonly Pt[], origin: Pt, span: number): Pt[] {
   const out: Pt[] = [];
   const put = (p: Pt): void => {
     const j = jitter(origin.x + p.x, origin.y + p.y, span);
-    out.push({ x: r2(p.x + j.x), y: r2(p.y + j.y) });
+    out.push({ x: round(p.x + j.x), y: round(p.y + j.y) });
   };
   points.forEach((p, i) => {
     const prev = points[i - 1];
@@ -68,8 +66,6 @@ function sketch(points: readonly Pt[], origin: Pt, span: number): Pt[] {
 
 const line = (pts: readonly Pt[]): string => `M${pts.map((p) => `${p.x} ${p.y}`).join('L')}`;
 
-const LO = 50 - PIPE_WIDTH / 2;
-const HI = 50 + PIPE_WIDTH / 2;
 /** Quarter turns about the cell centre. */
 const turned = (p: Pt, d: number): Pt => {
   let { x, y } = p;
@@ -83,17 +79,17 @@ const turned = (p: Pt, d: number): Pt => {
  * leaves the cell.
  */
 function ring(mask: number): Pt[] {
-  const arms = [0, 1, 2, 3].filter((d) => (mask & (1 << d)) !== 0);
+  const arms = DIRS.filter((d) => hasArm(mask, d));
   if (arms.length === 0) return [];
   if (arms.length === 1) {
-    const north = [{ x: LO, y: 0 }, { x: LO, y: 50 }, { x: HI, y: 50 }, { x: HI, y: 0 }];
+    const north = [{ x: PIPE_LO, y: 0 }, { x: PIPE_LO, y: 50 }, { x: PIPE_HI, y: 50 }, { x: PIPE_HI, y: 0 }];
     return north.map((p) => turned(p, arms[0]!));
   }
-  const corners = [{ x: LO, y: LO }, { x: HI, y: LO }, { x: HI, y: HI }, { x: LO, y: HI }];
+  const corners = [{ x: PIPE_LO, y: PIPE_LO }, { x: PIPE_HI, y: PIPE_LO }, { x: PIPE_HI, y: PIPE_HI }, { x: PIPE_LO, y: PIPE_HI }];
   const out: Pt[] = [];
-  for (let d = 0; d < 4; d++) {
+  for (const d of DIRS) {
     out.push(corners[d]!);
-    if (arms.includes(d)) out.push(turned({ x: LO, y: 0 }, d), turned({ x: HI, y: 0 }, d));
+    if (arms.includes(d)) out.push(turned({ x: PIPE_LO, y: 0 }, d), turned({ x: PIPE_HI, y: 0 }, d));
   }
   return out;
 }
@@ -109,7 +105,7 @@ export function draftOutline(mask: number, origin: Pt, span: number): string {
   const pts = ring(mask);
   if (pts.length === 0) return '';
   const n = pts.length;
-  const lone = [0, 1, 2, 3].filter((d) => (mask & (1 << d)) !== 0).length === 1;
+  const lone = DIRS.filter((d) => hasArm(mask, d)).length === 1;
   // In a lone arm's ring the centre end is the segment from point 1 to point 2.
   const open = (i: number): boolean => (lone && i === 1) || onSameEdge(pts[i]!, pts[(i + 1) % n]!);
   const first = Array.from({ length: n }, (_, i) => i).find(open)!;
@@ -144,7 +140,7 @@ export function draftBody(mask: number, origin: Pt, span: number): string {
       const o = outward(p, next);
       const [a] = sketch([p], origin, span);
       const [b] = sketch([next], origin, span);
-      out.push(a!, { x: r2(a!.x + o.x), y: r2(a!.y + o.y) }, { x: r2(b!.x + o.x), y: r2(b!.y + o.y) });
+      out.push(a!, { x: round(a!.x + o.x), y: round(a!.y + o.y) }, { x: round(b!.x + o.x), y: round(b!.y + o.y) });
     } else {
       out.push(...sketch([p, next], origin, span).slice(0, -1));
     }

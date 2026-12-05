@@ -29,11 +29,19 @@ export const armStart = (cls: TileClass): number => (cls === 'stub' ? CAP.y + CA
 
 /** A pipe body's thickness: the stroke width of `.body` in TileArt. */
 export const PIPE_WIDTH = 36;
+/** Where a north arm's two sides sit on the cell's x axis. */
+export const PIPE_LO = 50 - PIPE_WIDTH / 2;
+export const PIPE_HI = 50 + PIPE_WIDTH / 2;
+/** The dashes of an undecided north arm, up to the pipe's side lines; turn it for the other arms. */
+export const GHOST_ARM = `M${PIPE_LO} 0V${PIPE_LO}M${PIPE_HI} 0V${PIPE_LO}`;
+
+/** SVG transform for `d` quarter turns about the centre of a 100x100 cell. */
+export const turn = (d: number): string => `rotate(${d * 90} 50 50)`;
 
 /** Quarter turns that take the canonical north+east elbow to this tile. */
 export const elbowTurns = (tile: Tile): number => [0, 1, 2, 3].find((r) => rotate(3, r) === tile) ?? 0;
 
-export interface Line { x1: number; y1: number; x2: number; y2: number }
+interface Line { x1: number; y1: number; x2: number; y2: number }
 
 /** Line positions of the highlights: always on the left of a vertical arm and the top of a horizontal one (light from the top-left). */
 const SHINE = 42;
@@ -77,7 +85,7 @@ export const ELBOW_HALVES = [
   { from: 140, to: ELBOW_END },
 ] as const;
 
-const round = (n: number): number => Math.round(n * 100) / 100;
+export const round = (n: number): number => Math.round(n * 100) / 100;
 const onArc = (deg: number): string => {
   const rad = (deg * Math.PI) / 180;
   return `${round(100 + ELBOW_RADIUS * Math.cos(rad))} ${round(ELBOW_RADIUS * Math.sin(rad))}`;

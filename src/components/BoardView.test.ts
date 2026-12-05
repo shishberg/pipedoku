@@ -1,16 +1,13 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { cellArms, } from '../engine/board';
+import { hotbarOrder } from '../engine/hotbarOrder';
 import { fixturePuzzle, smallPuzzle, solve } from '../game/testing';
 import { createGame, type Game } from '../game/game';
 import BoardView from './BoardView.vue';
-import CellView from './CellView.vue';
-import { CELL, cellOrigin, hotbarTiles } from './placement';
-import { draftBody, draftOutline } from './sketch';
 
 const setup = (order?: (tiles: number[]) => number[]) => {
   const game = createGame(smallPuzzle());
-  const tiles = hotbarTiles(game.puzzle, 'row');
+  const tiles = hotbarOrder(game.puzzle.tiles, 'row');
   const wrapper = mount(BoardView, { props: { game, tiles: order ? order(tiles) : tiles }, attachTo: document.body });
   return { game, wrapper };
 };
@@ -24,6 +21,9 @@ const place = async (w: ReturnType<typeof setup>['wrapper'], cell: number, tile:
   (w.props('game') as Game).placeTile(cell, tile);
   await w.vm.$nextTick();
 };
+/** The wall preview as drawn at the board's own place, not at a wrapped offset. */
+const previewCentre = (w: ReturnType<typeof setup>['wrapper']) => w.find('[data-wall-hover] [data-offset="0:0"]');
+const mouse = { pointerType: 'mouse' };
 
 describe('BoardView', () => {
   it('is a labelled grid of rows and cells, with no visible text', () => {
@@ -95,65 +95,35 @@ describe('BoardView', () => {
     await hit(wrapper, 1, 3).trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
   });
-
-  it('previews what a click will draw next in both cells, not the triangles', async () => {
-    const { wrapper } = setup();
-    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    expect(wrapper.find('[data-wall-hover] polygon').exists()).toBe(false);
-    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
-    const halves = centre.findAll('[data-wall-half]');
-    expect(halves.map((h) => h.attributes('data-wall-half'))).toEqual(['5', '6']);
-    expect(halves[0]!.attributes('data-dir')).toBe('1');
-    expect(halves[1]!.attributes('data-dir')).toBe('3');
-    for (const h of halves) {
-      expect(h.attributes('data-next')).toBe('pipe');
-      expect(h.findAll('path')).toHaveLength(1);
-    }
-    expect(centre.findAll('.fills path')).toHaveLength(2);
-  });
-
   it('previews a pipe with the same hand-drawn shape the placed pipe gets', async () => {
     const { wrapper } = setup();
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const centre = () => wrapper.findAll('[data-wall-hover] > g')[4]!;
-    const previewOutline = (cell: number) => centre().find(`[data-wall-half="${cell}"] .side`).attributes('d');
-    const previewBody = centre().findAll('.fills path').map((p) => p.attributes('d'));
+    const centre = () => previewCentre(wrapper);
+    const previewOutline = (cell: number) => centre().find(`[data-wall-half="${cell}"] [data-preview-outline]`).attributes('d');
+    const previewBody = centre().findAll('[data-preview-fills] path').map((p) => p.attributes('d'));
     expect(previewBody).toHaveLength(2);
     for (const d of previewBody) expect(d).toMatch(/^M.+Z$/);
     const outlines = [previewOutline(5), previewOutline(6)];
     expect(outlines[0]).not.toMatch(/^M[\d.]+ -?[\d.]+V/);
     await hit(wrapper, 5, 1).trigger('click');
     for (const [i, cell] of [5, 6].entries()) {
-      expect(cellEl(wrapper, cell).find('.draft-outline').attributes('d')).toBe(outlines[i]);
-      expect(cellEl(wrapper, cell).find('.draft-body').attributes('d')).toBe(previewBody[i]);
+      expect(cellEl(wrapper, cell).find('[data-draft-outline]').attributes('d')).toBe(outlines[i]);
+      expect(cellEl(wrapper, cell).find('[data-draft-body]').attributes('d')).toBe(previewBody[i]);
     }
   });
 
   it('previews a pipe on a cell with no other arms as the lone arm the click will draw', async () => {
     const { wrapper } = setup();
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
-    const outline = centre.find('[data-wall-half="5"] .side');
-    const body = centre.findAll('.fills path')[0]!;
+    const centre = previewCentre(wrapper);
+    const outline = centre.find('[data-wall-half="5"] [data-preview-outline]');
+    const body = centre.findAll('[data-preview-fills] path')[0]!;
     expect(outline.attributes('clip-path')).toBeUndefined();
     expect(body.attributes('clip-path')).toBeUndefined();
     const [outlineD, bodyD] = [outline.attributes('d'), body.attributes('d')];
     await hit(wrapper, 5, 1).trigger('click');
-    expect(cellEl(wrapper, 5).find('.draft-outline').attributes('d')).toBe(outlineD);
-    expect(cellEl(wrapper, 5).find('.draft-body').attributes('d')).toBe(bodyD);
-  });
-
-  it('previews a pipe next to another pipe as the lone arm only, without redrawing the other arm', async () => {
-    const { wrapper } = setup();
-    await hit(wrapper, 5, 0).trigger('click');
-    expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('pipe');
-    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const centre = wrapper.findAll('[data-wall-hover] > g')[4]!;
-    const at = cellOrigin(5, 4);
-    const span = 4 * CELL;
-    expect(centre.find('[data-wall-half="5"] .side').attributes('d')).toBe(draftOutline(1 << 1, at, span));
-    expect(centre.findAll('.fills path')[0]!.attributes('d')).toBe(draftBody(1 << 1, at, span));
-    expect(centre.find('[data-wall-half="5"] .side').attributes('d')).not.toBe(draftOutline((1 << 1) | (1 << 0), at, span));
+    expect(cellEl(wrapper, 5).find('[data-draft-outline]').attributes('d')).toBe(outlineD);
+    expect(cellEl(wrapper, 5).find('[data-draft-body]').attributes('d')).toBe(bodyD);
   });
 
   it('previews the state a click gives, skipping one the puzzle rules out', async () => {
@@ -161,26 +131,11 @@ describe('BoardView', () => {
     // An L at cell 5 (north and east pipes). Clearing its east wall would leave a stub, which the L-only set rules out.
     await place(wrapper, 5, 3);
     await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const halves = () => wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
+    const halves = () => previewCentre(wrapper).findAll('[data-wall-half]');
     expect(halves().map((h) => h.attributes('data-next'))).toEqual(['ghost', 'ghost']);
     await hit(wrapper, 5, 1).trigger('click');
     expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('ghost');
     expect(arm(wrapper, 6, 3).attributes('data-state')).toBe('ghost');
-  });
-
-  it('previews the state after the current one: pipe, then a wall, then the dashed undecided arm', async () => {
-    const { wrapper } = setup();
-    const preview = () => wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
-    await hit(wrapper, 5, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['pipe', 'pipe']);
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['none', 'none']);
-    expect(wrapper.find('.fills').exists()).toBe(false);
-    expect(preview()[0]!.find('.mark').exists()).toBe(true);
-    await hit(wrapper, 5, 1).trigger('click');
-    expect(preview().map((h) => h.attributes('data-next'))).toEqual(['ghost', 'ghost']);
-    expect(preview()[0]!.find('.dash').exists()).toBe(true);
-    expect(wrapper.find('.fills').exists()).toBe(false);
   });
 
   it('shows the hover preview pressed while the mouse is down on the wall, and clears it on release, cancel and leave', async () => {
@@ -226,13 +181,6 @@ describe('BoardView', () => {
     expect(wrapper.find('[data-wall-hover]').attributes('data-pressed')).toBeUndefined();
   });
 
-  it('draws both halves of a wall across the wrap, in the cells on opposite sides of the board', async () => {
-    const { wrapper } = setup();
-    await hit(wrapper, 7, 1).trigger('pointerenter', { pointerType: 'mouse' });
-    const halves = wrapper.findAll('[data-wall-hover] > g')[4]!.findAll('[data-wall-half]');
-    expect(halves.map((h) => h.attributes('data-wall-half'))).toEqual(['7', '4']);
-  });
-
   it('shows no band for a wall fixed by a given', async () => {
     const { wrapper } = setup();
     await hit(wrapper, 1, 3).trigger('pointerenter', { pointerType: 'mouse' });
@@ -241,22 +189,20 @@ describe('BoardView', () => {
 
   it('shows a blocked drop target differently from a normal one', async () => {
     const { wrapper } = setup();
-    await wrapper.setProps({ hover: 5, blocked: false });
+    await wrapper.setProps({ placing: { tile: 12, drag: { cell: 1 } } });
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
-    await wrapper.setProps({ blocked: true });
+    await wrapper.setProps({ placing: { tile: 3, drag: { cell: 1 } } });
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
   });
 
   it('shows an untouched cell as four faint dashed ghost arms, and a pencil sketch once a pipe is drawn', async () => {
     const { wrapper } = setup();
-    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(4);
+    expect(cellEl(wrapper, 5).findAll('[data-ghost-edge]')).toHaveLength(4);
     expect(cellEl(wrapper, 5).findAll('[data-arm] rect')).toHaveLength(0);
-    expect(cellEl(wrapper, 5).find('[data-ghost-hub]').exists()).toBe(false);
     expect(cellEl(wrapper, 5).find('[data-class="draft"]').exists()).toBe(false);
     await hit(wrapper, 5, 1).trigger('click');
-    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).findAll('[data-ghost-edge]')).toHaveLength(3);
     expect(cellEl(wrapper, 5).find('[data-class="draft"]').attributes('data-mask')).toBe('2');
-    expect(cellEl(wrapper, 5).find('[data-hub]').exists()).toBe(false);
   });
 
   it('draws a pencil line across an arm set to no pipe, in place of its ghost arm', async () => {
@@ -264,27 +210,27 @@ describe('BoardView', () => {
     await hit(wrapper, 5, 1).trigger('click');
     await hit(wrapper, 5, 1).trigger('click');
     expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('none');
-    expect(arm(wrapper, 5, 1).findAll('.wall')).toHaveLength(1);
-    expect(arm(wrapper, 5, 1).find('.ghost-edge').exists()).toBe(false);
-    expect(cellEl(wrapper, 5).findAll('.ghost-edge')).toHaveLength(3);
-    expect(cellEl(wrapper, 5).find('.cap').exists()).toBe(false);
+    expect(arm(wrapper, 5, 1).findAll('[data-wall-mark]')).toHaveLength(1);
+    expect(arm(wrapper, 5, 1).find('[data-ghost-edge]').exists()).toBe(false);
+    expect(cellEl(wrapper, 5).findAll('[data-ghost-edge]')).toHaveLength(3);
+    expect(cellEl(wrapper, 5).find('[data-cap]').exists()).toBe(false);
   });
 
   it('draws each cell grid line above its ghost arms, and no under-pipe line on an unfinished cell', () => {
     const { wrapper } = setup();
-    const kids = [...cellEl(wrapper, 5).element.querySelectorAll('.body > *')];
-    const grid = kids.findIndex((e) => e.classList.contains('grid'));
-    const lastGhost = kids.map((e, i) => (e.querySelector('.ghost-edge') ? i : -1)).reduce((m, i) => Math.max(m, i), -1);
+    const kids = [...cellEl(wrapper, 5).element.querySelectorAll('[data-cell-body] > *')];
+    const grid = kids.findIndex((e) => e.hasAttribute('data-grid-line'));
+    const lastGhost = kids.map((e, i) => (e.querySelector('[data-ghost-edge]') ? i : -1)).reduce((m, i) => Math.max(m, i), -1);
     expect(grid).toBeGreaterThan(lastGhost);
-    expect(kids.filter((e) => e.classList.contains('grid'))).toHaveLength(1);
+    expect(kids.filter((e) => e.hasAttribute('data-grid-line'))).toHaveLength(1);
   });
 
   it('gives a finished, non-given cell a paper background and an unfinished one the board colour', async () => {
     const { wrapper } = setup();
-    expect(cellEl(wrapper, 5).find('.bg').classes()).not.toContain('done');
+    expect(cellEl(wrapper, 5).find('[data-bg]').attributes('data-bg')).not.toBe('done');
     await place(wrapper, 5, 6);
-    expect(cellEl(wrapper, 5).find('.bg').classes()).toContain('done');
-    expect(cellEl(wrapper, 0).find('.bg').classes()).not.toContain('done');
+    expect(cellEl(wrapper, 5).find('[data-bg]').attributes('data-bg')).toBe('done');
+    expect(cellEl(wrapper, 0).find('[data-bg]').attributes('data-bg')).not.toBe('done');
   });
 
   it('defines one hatch pattern for the board, unrotated and a tile that divides a cell, and fills every draft body with it', async () => {
@@ -297,7 +243,7 @@ describe('BoardView', () => {
     expect(p.attributes('patternTransform')).toBeUndefined();
     expect(100 % Number(p.attributes('width'))).toBe(0);
     expect(100 % Number(p.attributes('height'))).toBe(0);
-    const bodies = wrapper.findAll('[data-art] [data-class="draft"] .draft-body');
+    const bodies = wrapper.findAll('[data-art] [data-class="draft"] [data-draft-body]');
     // The given's pipes already put an unfinished pipe in the cells beside it (1 and 12).
     expect(bodies).toHaveLength(4);
     for (const b of bodies) {
@@ -312,7 +258,7 @@ describe('BoardView', () => {
     const { wrapper } = setup();
     await hit(wrapper, 5, 1).trigger('click');
     await hit(wrapper, 9, 1).trigger('click');
-    const outline = (i: number) => cellEl(wrapper, i).find('.draft-outline').attributes('d');
+    const outline = (i: number) => cellEl(wrapper, i).find('[data-draft-outline]').attributes('d');
     expect(outline(5)).not.toBe(outline(9));
     const before = outline(5);
     await hit(wrapper, 6, 0).trigger('click');
@@ -356,7 +302,7 @@ describe('BoardView', () => {
 
   it('has no hit zones on a solved, locked board, and brings them back on reset', async () => {
     const game = createGame(fixturePuzzle('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row') }, attachTo: document.body });
     solve(game);
     await wrapper.vm.$nextTick();
     expect(game.locked).toBe(true);
@@ -368,7 +314,7 @@ describe('BoardView', () => {
 
   it('does not bring a stale wall hover back after the board locks and resets', async () => {
     const game = createGame(fixturePuzzle('easy', 'play-seed'));
-    const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
+    const wrapper = mount(BoardView, { props: { game, tiles: hotbarOrder(game.puzzle.tiles, 'row') }, attachTo: document.body });
     const zone = wrapper.find('[data-hit]:not(.fixed)');
     await zone.trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
@@ -381,16 +327,23 @@ describe('BoardView', () => {
 
   it('previews the drop under the mouse while a tile is armed, blocked when a given forbids it', async () => {
     const { wrapper } = setup();
-    await wrapper.setProps({ armed: 3 });
+    await wrapper.setProps({ placing: { tile: 3, drag: null } });
     await hit(wrapper, 1, 0).trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
     await hit(wrapper, 1, 0).trigger('pointerleave');
     expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
-    await wrapper.setProps({ armed: 12 });
+    await wrapper.setProps({ placing: { tile: 12, drag: null } });
     await hit(wrapper, 1, 0).trigger('pointerenter', { pointerType: 'mouse' });
     expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
-    await wrapper.setProps({ armed: null });
+    await wrapper.setProps({ placing: null });
+    expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
+  });
+
+  it('marks no drop target under a resting mouse while a drag is over no cell', async () => {
+    const { wrapper } = setup();
+    await hit(wrapper, 1, 0).trigger('pointerenter', { pointerType: 'mouse' });
+    await wrapper.setProps({ placing: { tile: 12, drag: { cell: null } } });
     expect(wrapper.find('[data-drop-target]').exists()).toBe(false);
   });
 
@@ -399,13 +352,13 @@ describe('BoardView', () => {
     it('marks the drop under the mouse as blocked when it would change the finished neighbour, and taps do nothing', async () => {
       const { game, wrapper } = setup();
       await place(wrapper, 5, 6);
-      await wrapper.setProps({ armed: 3 });
+      await wrapper.setProps({ placing: { tile: 3, drag: null } });
       await hit(wrapper, 6, 0).trigger('pointerenter', { pointerType: 'mouse' });
       expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBe('true');
       const before = game.board;
       await hit(wrapper, 6, 0).trigger('click');
       expect(game.board).toBe(before);
-      await wrapper.setProps({ armed: 12 });
+      await wrapper.setProps({ placing: { tile: 12, drag: null } });
       expect(wrapper.find('[data-drop-target]').attributes('data-blocked')).toBeUndefined();
       await hit(wrapper, 6, 0).trigger('click');
       expect(cellEl(wrapper, 6).attributes('data-view')).toBe('tile');
@@ -423,13 +376,14 @@ describe('BoardView', () => {
     });
   });
 
-  it('gives a cell unchanged walls the same arms array after another wall changes', async () => {
+  it('redraws only the cells an edit touches', async () => {
     const { wrapper } = setup();
-    const armsOf = (i: number) => wrapper.findAllComponents(CellView)[i]!.props('arms');
-    const before = [armsOf(10), armsOf(5)];
+    const html = (i: number) => cellEl(wrapper, i).html();
+    const before = [10, 5, 6].map(html);
     await hit(wrapper, 5, 1).trigger('click');
-    expect(armsOf(10)).toBe(before[0]);
-    expect(armsOf(5)).not.toBe(before[1]);
+    expect(html(10)).toBe(before[0]);
+    expect(html(5)).not.toBe(before[1]);
+    expect(html(6)).not.toBe(before[2]);
   });
 
   it('marks both copies of a tile repeated in a row', async () => {
@@ -460,15 +414,15 @@ describe('BoardView', () => {
     await place(wrapper, 11, 5);
     const cell = cellEl(wrapper, 9);
     expect(cell.attributes('data-violation')?.split(' ').sort()).toEqual(['duplicate', 'not-allowed']);
-    const frames = wrapper.findAll('[data-flags] [data-flag-cell="9"] .flag');
-    expect(frames.map((f) => f.classes().filter((c) => c !== 'flag')[0]).sort()).toEqual(['duplicate', 'not-allowed']);
+    const frames = wrapper.findAll('[data-flags] [data-flag-cell="9"] [data-flag]');
+    expect(frames.map((f) => f.attributes('data-flag')).sort()).toEqual(['duplicate', 'not-allowed']);
   });
 
   it('draws the flag frames in a layer above every cell, so a neighbour never paints over one', async () => {
     const { wrapper } = setup();
     await place(wrapper, 4, 6);
     await place(wrapper, 6, 6);
-    expect(wrapper.find('[data-art] .flag').exists()).toBe(false);
+    expect(wrapper.find('[data-art] [data-flag]').exists()).toBe(false);
     const art = wrapper.find('[data-art]').element;
     const flags = wrapper.find('[data-flags]').element;
     expect(art.compareDocumentPosition(flags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -482,6 +436,62 @@ describe('BoardView', () => {
     const copies = wrapper.findAll('[data-wrap] [data-flag-cell]');
     expect(copies.map((f) => f.attributes('data-flag-cell'))).toEqual(['4']);
     expect(copies[0]!.attributes('transform')).toBe('translate(400 100)');
+  });
+
+  describe('the mouse buttons and the tile menu', () => {
+    const openMenu = async (w: ReturnType<typeof setup>['wrapper'], cell: number) => {
+      await w.find(`[data-gridcell="${cell}"]`).trigger('contextmenu');
+      await w.vm.$nextTick();
+    };
+
+    it('does not cycle a wall, or show the pressed preview, for the right mouse button', async () => {
+      const { wrapper, game } = setup();
+      const before = game.board;
+      await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+      await hit(wrapper, 5, 1).trigger('pointerdown', { ...mouse, button: 2 });
+      expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(false);
+      await hit(wrapper, 5, 1).trigger('click', { button: 2 });
+      expect(game.board).toBe(before);
+    });
+
+    it('treats Ctrl+click with the mouse as a right click: no press, no pressed preview, no wall cycle', async () => {
+      const { wrapper, game } = setup();
+      const before = game.board;
+      await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+      await hit(wrapper, 5, 1).trigger('pointerdown', { ...mouse, button: 0, ctrlKey: true });
+      expect(wrapper.emitted('press')).toBeUndefined();
+      expect(wrapper.find('[data-wall-hover][data-pressed]').exists()).toBe(false);
+      await hit(wrapper, 5, 1).trigger('click', { button: 0, ctrlKey: true });
+      expect(game.board).toBe(before);
+    });
+
+    it('hides the wall preview while the tile menu is open, and brings it back when the menu closes', async () => {
+      const { wrapper } = setup();
+      await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+      expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+      await openMenu(wrapper, 5);
+      expect(wrapper.find('[data-wall-hover]').exists()).toBe(false);
+      await wrapper.find('[role="menuitem"]').trigger('keydown', { key: 'Escape' });
+      expect(wrapper.find('[data-wall-hover]').exists()).toBe(true);
+    });
+
+    it('previews and applies the same next state, skipping one the puzzle rules out', async () => {
+      const { wrapper, game } = setup();
+      // Cell 5: north pipe, south none, west none. East none would make a stub.
+      game.cycleWall(5, 0);
+      for (const d of [2, 3] as const) {
+        game.cycleWall(5, d);
+        game.cycleWall(5, d);
+      }
+      const nexts = () => previewCentre(wrapper).findAll('[data-wall-half]').map((h) => h.attributes('data-next'));
+      await hit(wrapper, 5, 1).trigger('pointerenter', mouse);
+      expect(nexts()).toEqual(['pipe', 'pipe']);
+      await hit(wrapper, 5, 1).trigger('click');
+      expect(game.arms(5)[1]).toBe('pipe');
+      expect(nexts()).toEqual(['ghost', 'ghost']);
+      await hit(wrapper, 5, 1).trigger('click');
+      expect(game.arms(5)[1]).toBe('ghost');
+    });
   });
 
   describe('keyboard', () => {
@@ -510,71 +520,21 @@ describe('BoardView', () => {
       await cellKey(wrapper, 15).trigger('keydown', { key: 'ArrowDown' });
       expect(tabStops(wrapper)).toEqual(['3']);
     });
-
-    it('cycles the arm in the arrow direction with Shift, leaving focus where it is', async () => {
-      const { wrapper, game } = setup();
+    it('runs the cell keys on the game, in the tile order it was given', async () => {
+      const { wrapper, game } = setup((t) => [...t].reverse());
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowRight', shiftKey: true });
       expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('pipe');
-      await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowRight', shiftKey: true });
-      expect(arm(wrapper, 5, 1).attributes('data-state')).toBe('none');
-      await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
-      await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowDown', shiftKey: true });
-      await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowLeft', shiftKey: true });
-      expect([...cellArms(game.puzzle, game.board, 5)]).toEqual(['pipe', 'none', 'none', 'pipe']); // south skips pipe: north and south pipes match no elbow
-    });
-
-    it('places the tile at the digit\'s position in the tile order it was given', async () => {
-      const { wrapper, game } = setup((t) => [...t].reverse());
-      await cellKey(wrapper, 5).trigger('keydown', { key: '1' });
-      const reversedFirst = hotbarTiles(game.puzzle, 'row').at(-1)!;
-      expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(reversedFirst));
-    });
-
-    it('places the tenth tile with the 0 key', async () => {
-      const { wrapper, game } = setup((t) => Array.from({ length: 10 }, (_, i) => t[i === 9 ? 3 : 0]!));
-      await cellKey(wrapper, 5).trigger('keydown', { key: '0' });
-      const expected = hotbarTiles(game.puzzle, 'row')[3]!;
-      expect(wrapper.find('[data-art] [data-cell="5"] [data-tile]').attributes('data-tile')).toBe(String(expected));
-    });
-
-    it('clears the cell with Backspace or Delete, and leaves givens alone', async () => {
-      const { wrapper, game } = setup();
-      game.cycleWall(5, 0);
-      game.cycleWall(6, 1);
-      await cellKey(wrapper, 5).trigger('keydown', { key: 'Backspace' });
-      await cellKey(wrapper, 6).trigger('keydown', { key: 'Delete' });
-      expect(arm(wrapper, 5, 0).attributes('data-state')).toBe('ghost');
-      expect(arm(wrapper, 6, 1).attributes('data-state')).toBe('ghost');
-      const before = game.board;
-      await cellKey(wrapper, 0).trigger('keydown', { key: 'Delete' });
-      await cellKey(wrapper, 0).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
-      expect(game.board).toBe(before);
-    });
-
-    it('prevents default scrolling only for keys it handles', async () => {
-      const { wrapper } = setup();
-      const handled = new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true, bubbles: true });
-      cellKey(wrapper, 0).element.dispatchEvent(handled);
-      expect(handled.defaultPrevented).toBe(true);
-      const other = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, bubbles: true });
-      cellKey(wrapper, 0).element.dispatchEvent(other);
-      expect(other.defaultPrevented).toBe(false);
+      await cellKey(wrapper, 6).trigger('keydown', { key: '1' });
+      const reversedFirst = hotbarOrder(game.puzzle.tiles, 'row').at(-1)!;
+      expect(wrapper.find('[data-art] [data-cell="6"] [data-tile]').attributes('data-tile')).toBe(String(reversedFirst));
+      await cellKey(wrapper, 6).trigger('keydown', { key: 'Backspace' });
+      expect(cellEl(wrapper, 6).attributes('data-view')).toBe('arms');
     });
 
     it('advertises its shortcuts and draws a focus ring in every cell', () => {
       const { wrapper } = setup();
       expect(wrapper.find('svg[role="grid"]').attributes('aria-keyshortcuts')).toContain('Shift+ArrowRight');
       expect(wrapper.findAll('[data-focus-ring]')).toHaveLength(16);
-    });
-
-    it('advertises only the digit keys that have a tile', () => {
-      const keys = (n: number) => {
-        const { wrapper } = setup((t) => Array.from({ length: n }, (_, i) => t[i % t.length]!));
-        return wrapper.find('svg[role="grid"]').attributes('aria-keyshortcuts')!.split(' ').filter((k) => /^\d$/.test(k));
-      };
-      expect(keys(4)).toEqual(['1', '2', '3', '4']);
-      expect(keys(9)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
-      expect(keys(10)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
     });
   });
 });

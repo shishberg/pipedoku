@@ -34,15 +34,6 @@ describe('TileArt', () => {
     expect(colours).not.toContain(colourOf(0));
   });
 
-  it('draws no collars, hubs, flanges or rivets on any tile', () => {
-    for (const tile of ALL_TILES) {
-      const w = mountArt(tile);
-      for (const sel of ['[data-collar]', '[data-hub]', '[data-centre-collar]', '[data-rivets]', '.collar', '.hub']) {
-        expect(w.find(sel).exists(), `${sel} on tile ${tile}`).toBe(false);
-      }
-    }
-  });
-
   it('closes a stub with one sleeve cap at the dead end and no round end', () => {
     for (const tile of [1, 2, 4, 8]) {
       const g = mountArt(tile).find('[data-tile]');

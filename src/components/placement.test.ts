@@ -1,10 +1,11 @@
 import { injectLayout, provideLayout } from '../ui/index.ts';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { createGame } from '../game/game';
 import { smallPuzzle } from '../game/testing';
-import { hotbarTiles, usePlacement } from './placement';
+import { hotbarOrder } from '../engine/hotbarOrder';
+import { usePlacement } from './placement';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,7 +18,7 @@ function setup(side: boolean) {
   let placement!: ReturnType<typeof usePlacement>;
   const Inner = defineComponent({
     setup() {
-      placement = usePlacement(game, injectLayout());
+      placement = usePlacement(game, injectLayout(), ref(null));
       return () => h('div');
     },
   });
@@ -38,32 +39,32 @@ function setup(side: boolean) {
 describe('usePlacement tile order', () => {
   it('lays tiles out for a row under the board, and for a column in the side layout', async () => {
     const { game, placement, setSide } = setup(false);
-    expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'row'));
+    expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'row'));
     setSide(true);
     await Promise.resolve();
-    expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'column'));
-    expect(placement.tiles.value).not.toEqual(hotbarTiles(game.puzzle, 'row'));
+    expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'column'));
+    expect(placement.tiles.value).not.toEqual(hotbarOrder(game.puzzle.tiles, 'row'));
   });
 
   it('starts in the column order when the side layout is already on', () => {
     const { game, placement } = setup(true);
-    expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'column'));
+    expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'column'));
   });
 
   it('keeps the same tile selected when the layout flips', async () => {
     const { game, placement, setSide } = setup(false);
-    const tile = hotbarTiles(game.puzzle, 'row')[2]!;
+    const tile = hotbarOrder(game.puzzle.tiles, 'row')[2]!;
     placement.toggle(2);
-    expect(placement.armed.value).toBe(tile);
+    expect(placement.placing.value?.tile).toBe(tile);
     setSide(true);
     await Promise.resolve();
     expect(placement.tiles.value[placement.selected.value!]).toBe(tile);
-    expect(placement.armed.value).toBe(tile);
+    expect(placement.placing.value?.tile).toBe(tile);
   });
 
   it('selects the dragged tile, not its old slot, when the layout flips during a drag released off the board', async () => {
     const { game, placement, setSide } = setup(false);
-    const tile = hotbarTiles(game.puzzle, 'row')[2]!;
+    const tile = hotbarOrder(game.puzzle.tiles, 'row')[2]!;
     const down = new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0 });
     Object.defineProperty(down, 'currentTarget', { value: document.createElement('button') });
     placement.pressSlot(down, 2);
@@ -73,6 +74,20 @@ describe('usePlacement tile order', () => {
     await Promise.resolve();
     at('pointerup', 50); // over no board cell
     expect(placement.tiles.value[placement.selected.value!]).toBe(tile);
+  });
+
+  it('offers the dragged tile for placing while a slot drags, and nothing once it is released', () => {
+    const { game, placement } = setup(false);
+    const tile = hotbarOrder(game.puzzle.tiles, 'row')[2]!;
+    const down = new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0 });
+    Object.defineProperty(down, 'currentTarget', { value: document.createElement('button') });
+    placement.pressSlot(down, 2);
+    const at = (type: string, x: number) => window.dispatchEvent(new PointerEvent(type, { pointerId: 1, isPrimary: true, pointerType: 'mouse', clientX: x, clientY: 0 }));
+    expect(placement.placing.value).toBeNull();
+    at('pointermove', 50);
+    expect(placement.placing.value).toEqual({ tile, drag: { cell: null } });
+    at('pointercancel', 50);
+    expect(placement.placing.value).toBeNull();
   });
 
   it('leaves nothing selected when nothing was', async () => {
@@ -89,11 +104,11 @@ describe('usePlacement tile order', () => {
       setHeight(120);
       await Promise.resolve();
       expect(placement.columns.value).toBe(2);
-      expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'two-columns'));
+      expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'two-columns'));
       setHeight(900);
       await Promise.resolve();
       expect(placement.columns.value).toBe(1);
-      expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'column'));
+      expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'column'));
     });
 
     it('keeps the row order under the board however short the window is', async () => {
@@ -101,22 +116,22 @@ describe('usePlacement tile order', () => {
       setHeight(120);
       await Promise.resolve();
       expect(placement.columns.value).toBe(1);
-      expect(placement.tiles.value).toEqual(hotbarTiles(game.puzzle, 'row'));
+      expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'row'));
     });
 
     it('keeps the same tile selected when the column count flips', async () => {
       const { game, placement, setHeight } = setup(true);
-      const tile = hotbarTiles(game.puzzle, 'column')[3]!;
+      const tile = hotbarOrder(game.puzzle.tiles, 'column')[3]!;
       placement.toggle(3);
       setHeight(120);
       await Promise.resolve();
       expect(placement.tiles.value[placement.selected.value!]).toBe(tile);
-      expect(placement.armed.value).toBe(tile);
+      expect(placement.placing.value?.tile).toBe(tile);
     });
 
     it('selects the dragged tile when the column count flips during a drag released off the board', async () => {
       const { game, placement, setHeight } = setup(true);
-      const tile = hotbarTiles(game.puzzle, 'column')[3]!;
+      const tile = hotbarOrder(game.puzzle.tiles, 'column')[3]!;
       const down = new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: 0, clientY: 0 });
       Object.defineProperty(down, 'currentTarget', { value: document.createElement('button') });
       placement.pressSlot(down, 3);

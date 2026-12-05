@@ -1,8 +1,11 @@
 /** Pointer movement, in pixels, before a press becomes a drag. Below it the press stays a tap, so click still fires. A finger wobbles more than a mouse. */
-export const dragThreshold = (pointerType: string): number => (pointerType === 'mouse' ? 6 : 12);
+const dragThreshold = (pointerType: string): number => (pointerType === 'mouse' ? 6 : 12);
 
 /** How long to wait for the click that follows a drag before giving up. Touch browsers can send it late. */
 const CLICK_WAIT_MS = 1000;
+
+/** A press or click that opens the context menu rather than acting on the board: the right button, or Ctrl+click on macOS. */
+export const isSecondary = (e: MouseEvent): boolean => e.button !== 0 || e.ctrlKey;
 
 export interface Gesture {
   /** The pointer moved past the threshold. Called once, before the first `onMove`. */
@@ -44,8 +47,7 @@ export function cancelActiveGestures(): void {
  * A press that never passes the threshold reports nothing, so taps are left to `click`.
  */
 export function trackGesture(down: PointerEvent, gesture: Gesture): void {
-  // Ctrl+click is a right click on macOS, so it is not a primary press.
-  if (!down.isPrimary || (down.pointerType === 'mouse' && (down.button !== 0 || down.ctrlKey))) return;
+  if (!down.isPrimary || (down.pointerType === 'mouse' && isSecondary(down))) return;
   const target = down.currentTarget as Element | null;
   const id = down.pointerId;
   let active = false;

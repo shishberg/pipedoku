@@ -1,44 +1,26 @@
 import type { Layout } from '../ui/index.ts';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
-import type { Puzzle } from '../engine/puzzle';
-import { DIRS, type Tile } from '../engine/tiles';
+import type { Tile } from '../engine/tiles';
 import { hotbarOrder, type HotbarShape } from '../engine/hotbarOrder';
-import { cellArms, initialBoard, wallIndex } from '../engine/board';
+import { pipeMask } from '../engine/board';
 import { useHotbarColumns } from './hotbarColumns';
 import { trackGesture } from './pointerGesture';
 
 /** How far above a touch the dragged tile is drawn and aimed from, so a finger does not hide it. */
 export const TOUCH_LIFT = 56;
 
-/** Edge length of a board cell in the board's SVG units. */
-export const CELL = 100;
-
-/** The top-left corner of a cell on a board `size` cells wide, in board units. */
-export const cellOrigin = (cell: number, size: number): { x: number; y: number } => ({
-  x: (cell % size) * CELL,
-  y: Math.floor(cell / size) * CELL,
-});
-
-/**
- * The hotbar's tiles in the order on screen: neighbouring slots connect across the walls of `shape`, and colours stay grouped.
- * Keys 1 to 9 and 0 pick from this order.
- */
-export const hotbarTiles = (puzzle: Puzzle, shape: HotbarShape): Tile[] => hotbarOrder(puzzle.tiles, shape);
-
-export interface DragPreview {
+/** The finished tile the board would place. `drag` holds the cell a drag of it is over, if any; it is null when the tile is only armed, and the board then aims with the mouse. */
+export interface Placing {
   tile: Tile;
-  /** A half-built cell is drawn as its pencil sketch; this is the cell it was picked up from, which the sketch's wobble depends on. */
-  draftFrom: number | null;
-  /** Pointer position in viewport pixels. */
-  x: number;
-  y: number;
-  /** Where the preview is drawn: the pointer, lifted when a touch drags a hotbar slot. */
-  px: number;
-  py: number;
-  /** Edge length of the preview, matching a board cell. */
-  size: number;
+  drag: { cell: number | null } | null;
 }
+
+/** What follows the pointer: a finished tile, or the pencil sketch of a half-built cell with the cell it was picked up from (its wobble depends on where it sat). */
+type Dragged = { kind: 'tile'; tile: Tile } | { kind: 'draft'; mask: number; from: number };
+
+/** A dragged thing and where it is drawn: the pointer, lifted when a touch drags a hotbar slot. `size` matches a board cell. */
+export type DragPreview = Dragged & { px: number; py: number; size: number };
 
 /** The board cell under a viewport point, and whether the point is over the board at all. */
 function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null } {
@@ -50,19 +32,31 @@ function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null 
   };
 }
 
-/** Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells. */
-export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
+/**
+ * The hotbar's shape for a layout. The two enums use the same words for opposite things: the layout 'row' puts the header beside
+ * the content, which leaves the hotbar a column (or two), and every other layout puts the hotbar in a row under the board.
+ */
+const hotbarShape = (layout: Layout, columns: number): HotbarShape => (layout !== 'row' ? 'row' : columns === 2 ? 'two-columns' : 'column');
+
+/**
+ * Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells.
+ * `board` is the element that holds the game's board, which a drag measures a cell from.
+ */
+export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>, board: Readonly<Ref<Element | null>>) {
   /** Columns of the hotbar: 1 under the board, and in the side layout 1 or, when the window is too short for that, 2. */
   const columns = useHotbarColumns(layout, computed(() => game.puzzle.tiles.length));
-  /** The side layout stacks the hotbar in one or two columns; otherwise it is one row under the board. */
-  const tiles = computed(() => hotbarTiles(game.puzzle, layout.value !== 'row' ? 'row' : columns.value === 2 ? 'two-columns' : 'column'));
+  /** The hotbar's tiles in the order on screen: neighbouring slots connect across the walls of its shape, and colours stay grouped. Keys 1 to 9 and 0 pick from this order. */
+  const tiles = computed(() => hotbarOrder(game.puzzle.tiles, hotbarShape(layout.value, columns.value)));
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
-  /** The cell a hotbar drag would drop on. */
-  const hover = ref<number | null>(null);
-  /** True while that drop would be rejected, so the board shows it as blocked. */
-  const blocked = ref(false);
+  /** The hotbar tile being dragged, and the cell it is over. */
+  const dragTile = ref<Tile | null>(null);
+  const dragCell = ref<number | null>(null);
   const armed = computed<Tile | null>(() => (selected.value === null ? null : (tiles.value[selected.value] ?? null)));
+  /** The tile the board would place: the one being dragged, else the armed one. */
+  const placing = computed<Placing | null>(() =>
+    dragTile.value !== null ? { tile: dragTile.value, drag: { cell: dragCell.value } } : armed.value !== null ? { tile: armed.value, drag: null } : null,
+  );
 
   // Reordering the hotbar keeps the selection on the same tile, which has moved to another slot.
   watch(tiles, (now, before) => {
@@ -71,38 +65,40 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
     selected.value = i < 0 ? null : i;
   });
 
-  /** On-screen edge of a cell, measured from the whole board. */
+  /** On-screen edge of a cell, measured from the board's hit grid. */
   function cellSize(): number {
-    const svg = document.querySelector('[data-board] [data-art]')?.closest('svg');
-    const span = Number(svg?.getAttribute('viewBox')?.split(/\s+/)[2]);
-    return svg && span > 0 ? (svg.getBoundingClientRect().width * CELL) / span : 48;
+    const width = board.value?.querySelector('[role="grid"]')?.getBoundingClientRect().width ?? 0;
+    return width > 0 ? width / game.puzzle.size : 48;
   }
 
-  /** `lifted` aims a touch from above the finger, so the finger does not hide the tile it is placing. */
-  function track(e: PointerEvent, tile: Tile, draftFrom: number | null, lifted: boolean, highlight: boolean, drop: (cell: number | null, onBoard: boolean) => void): void {
-    const lift = lifted && e.pointerType !== 'mouse' ? TOUCH_LIFT : 0;
+  /**
+   * Follows a drag of `dragged`. `fromSlot` is the hotbar tile a drag of a slot carries, which is aimed from above a touch,
+   * so the finger does not hide the tile it is placing, and marks the cell it is over as a drop target.
+   */
+  function track(e: PointerEvent, dragged: Dragged, fromSlot: Tile | null, drop: (cell: number | null, onBoard: boolean) => void): void {
+    const lift = fromSlot !== null && e.pointerType !== 'mouse' ? TOUCH_LIFT : 0;
     let size = 48;
     const point = (x: number, y: number) => boardAt(x, y - lift);
+    const stop = (): void => {
+      preview.value = null;
+      dragTile.value = null;
+      dragCell.value = null;
+    };
     trackGesture(e, {
-      onStart: () => (size = cellSize()),
+      onStart: () => {
+        size = cellSize();
+        dragTile.value = fromSlot;
+      },
       onMove: (x, y) => {
-        preview.value = { tile, draftFrom, x, y, px: x, py: y - lift, size };
-        const { cell } = point(x, y);
-        hover.value = highlight ? cell : null;
-        blocked.value = highlight && cell !== null && !game.canPlace(cell, tile);
+        preview.value = { ...dragged, px: x, py: y - lift, size };
+        if (fromSlot !== null) dragCell.value = point(x, y).cell;
       },
       onEnd: (x, y) => {
         const { cell, onBoard } = point(x, y);
-        preview.value = null;
-        hover.value = null;
-        blocked.value = false;
+        stop();
         drop(cell, onBoard);
       },
-      onCancel: () => {
-        preview.value = null;
-        hover.value = null;
-        blocked.value = false;
-      },
+      onCancel: stop,
     });
   }
 
@@ -110,10 +106,8 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
     tiles,
     columns,
     selected,
-    armed,
+    placing,
     preview,
-    hover,
-    blocked,
     /** Tap on a slot: select it, or deselect it when it was already selected. */
     toggle: (i: number): void => void (selected.value = selected.value === i ? null : i),
     deselect: (): void => void (selected.value = null),
@@ -124,20 +118,17 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
     pressSlot(e: PointerEvent, i: number): void {
       const tile = tiles.value[i];
       if (tile === undefined || game.locked) return;
-      track(e, tile, null, true, true, (cell) => {
+      track(e, { kind: 'tile', tile }, tile, (cell) => {
         if (cell !== null) game.placeTile(cell, tile);
         else selected.value = tiles.value.indexOf(tile);
       });
     },
     /** Pointer down on a board cell: dragging an open cell off the board clears it. */
     pressCell(e: PointerEvent, cell: number): void {
-      if (game.puzzle.givens[cell] !== null || game.locked) return;
-      const arms = cellArms(game.puzzle, game.board, cell);
+      if (!game.canClear(cell)) return;
       const tile = game.tiles[cell] ?? null;
-      const mask = arms.reduce((m, a, d) => (a === 'pipe' ? m | (1 << d) : m), 0);
-      const initial = initialBoard(game.puzzle);
-      if (tile === null && DIRS.every((d) => initial[wallIndex(game.puzzle, cell, d)] !== 'ghost' || arms[d] === 'ghost')) return;
-      track(e, tile ?? mask, tile === null ? cell : null, false, false, (_, onBoard) => {
+      const dragged: Dragged = tile === null ? { kind: 'draft', mask: pipeMask(game.arms(cell)), from: cell } : { kind: 'tile', tile };
+      track(e, dragged, null, (_, onBoard) => {
         if (!onBoard) game.clearCell(cell);
       });
     },

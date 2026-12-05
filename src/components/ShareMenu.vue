@@ -26,13 +26,18 @@ const copied = ref(false);
 /** The link to copy by hand, set when the clipboard is not available. */
 const manualUrl = ref<string | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Counts closes, so a clipboard write that settles late can tell the menu it was chosen in has gone. */
+let session = 0;
 
 const { el: popupEl, open, style, show, close, reflow, onKeydown, onFocusOut } = usePopupMenu({
   anchor: () => button.value?.$el ?? null,
   within: () => root.value,
   // With the link shown, Tab is how the field is reached from the items.
   closeOnTab: () => manualUrl.value === null,
-  onClose: () => (manualUrl.value = null),
+  onClose: () => {
+    manualUrl.value = null;
+    session++;
+  },
 });
 
 function toggle(): void {
@@ -56,18 +61,19 @@ async function choose(kind: ShareKind): Promise<void> {
     close(true);
     return;
   }
+  const chosenIn = session;
   try {
     if (!navigator.clipboard) throw new Error('no clipboard');
     await navigator.clipboard.writeText(url);
   } catch {
-    if (!open.value) return;
+    if (session !== chosenIn) return;
     manualUrl.value = url;
     await reflow();
     fieldEl.value?.focus({ preventScroll: true });
     fieldEl.value?.select();
     return;
   }
-  close(true);
+  if (session === chosenIn) close(true);
   showCopied();
 }
 

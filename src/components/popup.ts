@@ -2,7 +2,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { swallowNextClick } from './pointerGesture';
 import './popup.css';
 
-export interface PopupAnchor {
+interface PopupAnchor {
   left: number;
   top: number;
   bottom: number;
@@ -27,7 +27,7 @@ export function placePopup(
   return { left, top: Math.max(MARGIN, Math.min(top, viewport.height - size.height - MARGIN)) };
 }
 
-export interface PopupMenuOptions {
+interface PopupMenuOptions {
   /** The element the popup hangs from. It is also where focus returns when the popup closes with `refocus`. */
   anchor: () => HTMLElement | null;
   /** A press inside this element does not dismiss the popup. Defaults to the popup. */

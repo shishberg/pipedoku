@@ -8,21 +8,11 @@
  * The water runs further past the edge than the pipe does, and the core further than the wet stroke (see OVERRUN).
  */
 import { computed } from 'vue';
-import { DIRS, hasArm, tileClass, type Dir, type Tile } from '../engine/tiles';
-import { armStart, ELBOW_HALVES, elbowPath, elbowTurns, OVERRUN, STUB_WATER_END } from './tileGeometry';
-import { turn } from './turn';
+import { DIRS, hasArm, tileClass, type Tile } from '../engine/tiles';
+import type { CellWin } from '../game/water';
+import { armStart, ELBOW_HALVES, elbowPath, elbowTurns, OVERRUN, STUB_WATER_END, turn } from './tileGeometry';
 
-const props = defineProps<{
-  tile: Tile;
-  /** The arm the water arrives through, or null where it starts. */
-  entry: Dir | null;
-  animate: boolean;
-  /** Milliseconds each cell takes to fill, and when this cell starts. */
-  step: number;
-  delay: number;
-  /** For an empty tile, when the splash happens. */
-  ripple: number | null;
-}>();
+const props = defineProps<{ tile: Tile; win: CellWin }>();
 
 /** The elbow's arc in two overlapping halves, each running from the middle of the arc out past its cell edge. */
 const ELBOW = {
@@ -49,7 +39,8 @@ interface Segment {
 const cls = computed(() => tileClass(props.tile));
 
 const segments = computed<Segment[]>(() => {
-  const { tile, entry } = props;
+  const { tile } = props;
+  const { entry } = props.win;
   if (cls.value === 'L') {
     const t = elbowTurns(tile);
     const transform = turn(t);
@@ -83,14 +74,14 @@ const segments = computed<Segment[]>(() => {
 <template>
   <g
     data-water
-    :data-mode="animate ? 'animate' : 'static'"
+    :data-mode="win.animate ? 'animate' : 'static'"
     class="water"
-    :class="{ animate }"
-    :style="{ '--step': `${step}ms`, '--delay': `${delay}ms`, '--ripple': `${(ripple ?? 0) * step}ms` }"
+    :class="{ animate: win.animate }"
+    :style="{ '--step': `${win.step}ms`, '--delay': `${win.delay}ms`, '--ripple': `${(win.ripple ?? 0) * win.step}ms` }"
   >
     <template v-if="cls === 'empty'">
       <circle cx="50" cy="50" r="14" class="disc" />
-      <template v-if="animate">
+      <template v-if="win.animate">
         <circle cx="50" cy="50" r="14" class="ripple" />
         <circle cx="50" cy="50" r="14" class="ripple late" />
       </template>
@@ -102,7 +93,7 @@ const segments = computed<Segment[]>(() => {
           :key="i"
           :transform="s.transform"
           class="seg"
-          :style="{ '--from': s.reverse ? -1.08 : 1.08, '--at': `${s.at * step}ms` }"
+          :style="{ '--from': s.reverse ? -1.08 : 1.08, '--at': `${s.at * win.step}ms` }"
         >
           <path :d="s.d(layer.overrun)" pathLength="1" :class="layer.stroke" />
         </g>

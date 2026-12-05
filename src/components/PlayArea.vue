@@ -1,22 +1,24 @@
 <script setup lang="ts">
 /** One game's board and hotbar, plus the tile that follows the pointer while dragging. */
 import { Confetti, Hotbar, injectLayout } from '../ui/index.ts';
-import { computed, onMounted, onUnmounted, useId } from 'vue';
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
 import type { Game } from '../game/game';
 import BoardView from './BoardView.vue';
 import DraftArt from './DraftArt.vue';
 import HatchPattern from './HatchPattern.vue';
 import Stage from './Stage.vue';
 import TileArt from './TileArt.vue';
-import { CELL, cellOrigin, usePlacement } from './placement';
+import { CELL, cellOrigin } from './boardGeometry';
+import { usePlacement } from './placement';
 import { useWin } from './useWin';
 
 const hatchId = `${useId()}-hatch`;
 const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
 const layout = injectLayout();
+const boardEl = ref<HTMLElement | null>(null);
 const side = computed(() => layout.value === 'row');
-const { tiles, columns, selected, armed, preview, hover, blocked, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, layout);
+const { tiles, columns, selected, placing, preview, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, layout, boardEl);
 const { win, burst } = useWin(props.game, { onSolved: () => emit('solved'), onCelebrate: () => emit('celebrate') });
 
 const onKey = (e: KeyboardEvent): void => {
@@ -29,8 +31,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 <template>
   <Stage :style="{ '--hotbar-rows': Math.ceil(tiles.length / columns), '--hotbar-columns': side ? columns : undefined }">
     <template #board>
-      <div class="board">
-        <BoardView :game="game" :tiles="tiles" :armed="armed" :hover="hover" :blocked="blocked" :win="win" @press="pressCell" />
+      <div ref="boardEl" class="board">
+        <BoardView :game="game" :tiles="tiles" :placing="placing" :win="win" @press="pressCell" />
         <Confetti :burst="burst" />
       </div>
     </template>
@@ -49,10 +51,10 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
     :style="{ left: `${preview.px}px`, top: `${preview.py}px`, width: `${preview.size}px`, height: `${preview.size}px` }"
   >
     <svg viewBox="0 0 100 100" aria-hidden="true">
-      <template v-if="preview.draftFrom !== null">
+      <template v-if="preview.kind === 'draft'">
         <defs><HatchPattern :id="hatchId" /></defs>
         <rect width="100" height="100" rx="10" class="draft-bg" />
-        <DraftArt :mask="preview.tile" :origin="cellOrigin(preview.draftFrom, game.puzzle.size)" :span="game.puzzle.size * CELL" :hatch="hatchId" />
+        <DraftArt :mask="preview.mask" :origin="cellOrigin(preview.from, game.puzzle.size)" :span="game.puzzle.size * CELL" :hatch="hatchId" />
       </template>
       <TileArt v-else :tile="preview.tile" />
     </svg>
