@@ -1,5 +1,6 @@
-import type { Puzzle } from './generator';
-import { finishedTiles, fixedWalls, modelOf, type Walls } from './board';
+import type { Puzzle } from './puzzle';
+import { finishedTiles, type Walls } from './board';
+import { getModel } from './model';
 import type { Tile } from './tiles';
 
 export type Violation =
@@ -9,18 +10,13 @@ export type Violation =
 export interface Validation {
   violations: Violation[];
   solved: boolean;
-  /** Each cell's finished tile, or null where it still has a ghost wall. Empty when the walls are incompatible. */
+  /** Each cell's finished tile, or null where it still has a ghost wall. */
   tiles: (Tile | null)[];
-  /** False when the walls do not fit the puzzle: wrong count, or a wall beside a given that differs from it. Nothing else is checked then. */
-  compatible: boolean;
 }
 
+/** Checks a board that fits the puzzle (see `wallsFit`). */
 export function validate(puzzle: Puzzle, walls: Walls): Validation {
-  const m = modelOf(puzzle);
-  const fixed = fixedWalls(puzzle);
-  if (walls.length !== fixed.length || fixed.some((f, i) => f !== null && walls[i] !== f)) {
-    return { violations: [], solved: false, tiles: [], compatible: false };
-  }
+  const m = getModel(puzzle);
   const violations: Violation[] = [];
 
   const tiles = finishedTiles(puzzle, walls);
@@ -43,5 +39,5 @@ export function validate(puzzle: Puzzle, walls: Walls): Validation {
   });
 
   const solved = violations.length === 0 && tiles.every((t) => t !== null);
-  return { violations, solved, tiles, compatible: true };
+  return { violations, solved, tiles };
 }

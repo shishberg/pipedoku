@@ -1,24 +1,31 @@
 import { performance } from 'node:perf_hooks';
-import { grade, type RuleId } from '../src/engine/grader';
+import { RULE_ORDER } from '../src/engine/grader';
+import { allCells, removeBest } from '../src/engine/removal';
 import { createRng } from '../src/engine/rng';
 import { countSolutions, randomSolution } from '../src/engine/solver';
-import { tilesOfClasses, type Tile, type TileClass } from '../src/engine/tiles';
+import { TILE_CLASSES, tilesOfClasses, type Tile, type TileClass } from '../src/engine/tiles';
 
 const [sizeArg, classArg, samplesArg] = process.argv.slice(2);
 if (sizeArg === undefined || classArg === undefined) {
   console.error('usage: pnpm survey <size> <class+class...> [samples]   e.g. survey 8 L+T');
   process.exit(1);
 }
+const isTileClass = (s: string): s is TileClass => (TILE_CLASSES as readonly string[]).includes(s);
+const classes = classArg.split('+');
 const size = Number(sizeArg);
-const tiles = tilesOfClasses(classArg.split('+') as TileClass[]);
 const SAMPLES = Number(samplesArg ?? 30);
+const unknown = classes.filter((c) => !isTileClass(c));
+if (!Number.isInteger(size) || size < 1 || !Number.isInteger(SAMPLES) || SAMPLES < 1 || unknown.length > 0) {
+  console.error(unknown.length > 0 ? `unknown tile class ${unknown.join(', ')}; use ${TILE_CLASSES.join(', ')}` : 'size and samples must be positive integers');
+  process.exit(1);
+}
+const tiles = tilesOfClasses(classes.filter(isTileClass));
+if (tiles.length !== size) {
+  console.error(`a ${size}x${size} grid needs ${size} tiles, and ${classArg} has ${tiles.length}`);
+  process.exit(1);
+}
 
-const RULESETS: Record<string, RuleId[]> = {
-  basic: ['edge', 'single', 'hidden'],
-  agree: ['edge', 'single', 'hidden', 'agree'],
-  subset: ['edge', 'single', 'hidden', 'agree', 'subset'],
-  probe: ['edge', 'single', 'hidden', 'agree', 'subset', 'probe'],
-};
+const RULESETS: Record<string, number> = { basic: 3, agree: 4, subset: 5, probe: 6 };
 
 function canon(sol: Tile[]): string {
   let best = '';
@@ -47,23 +54,16 @@ for (let i = 0; i < SAMPLES; i++) {
   sols.push(s);
 }
 const gen: Record<string, string> = {};
-for (const [name, rules] of Object.entries(RULESETS)) {
+for (const [name, ruleCount] of Object.entries(RULESETS)) {
+  const rules = RULE_ORDER.slice(0, ruleCount);
   const counts: number[] = [];
   const times: number[] = [];
-  let failed = 0;
   for (let i = 0; i < Math.min(SAMPLES, 12); i++) {
-    const rng = createRng(`gen:${i}`);
-    const solution = sols[i]!;
-    const givens: (Tile | null)[] = solution.slice();
     const g0 = performance.now();
-    if (!grade({ size, tiles, givens }, rules).solved) { failed++; continue; }
-    for (const cell of rng.shuffle(Array.from({ length: size * size }, (_, k) => k))) {
-      const kept = givens[cell]!;
-      givens[cell] = null;
-      if (!grade({ size, tiles, givens }, rules).solved) givens[cell] = kept;
-    }
+    const cells = removeBest({ size, tiles, rules, minGivens: 0, cap: size * size, rng: createRng(`gen:${i}`), solution: sols[i]! }, allCells(size), undefined, 1);
+    if (cells === null) continue;
     times.push(performance.now() - g0);
-    counts.push(givens.filter((g) => g !== null).length);
+    counts.push(cells.length);
   }
   counts.sort((a, b) => a - b);
   times.sort((a, b) => a - b);

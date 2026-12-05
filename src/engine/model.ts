@@ -1,3 +1,4 @@
+import type { Grid } from './puzzle';
 import { type Tile, DIRS } from './tiles';
 
 /** Precomputed topology and tile masks shared by the solver and the grader. */
@@ -94,7 +95,7 @@ export function neighbourFit(m: Model, mask: number, d: number): number {
 const modelCache = new Map<string, Model>();
 
 /** Cached model for a size and tile set. */
-export function getModel(size: number, tiles: readonly Tile[]): Model {
+export function getModel({ size, tiles }: Grid): Model {
   const key = `${size}:${tiles.join(',')}`;
   let m = modelCache.get(key);
   if (!m) {

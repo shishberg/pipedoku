@@ -28,18 +28,18 @@ The subset rule (k cells whose candidates add up to only k tiles, or k tiles tha
 
 The generator draws the day's tile set from the seeded rng, then the solution. Which givens it keeps depends on the version (see Daily puzzle).
 
-`pnpm bench` times generation, `difficulty` measures grader stalls, and `survey <size> <class+class>` counts solutions for a tile set (for example `pnpm survey 8 L+T`).
+`pnpm bench` times generation, `difficulty` measures grader stalls on puzzles from generator v1, and `survey <size> <class+class>` counts solutions for a tile set (for example `pnpm survey 8 L+T`).
 
 ## Daily puzzle
 
 - One puzzle per tier per day, with no archive. A shared link is the exception.
 - The seed is `pipedoku:v1:YYYY-MM-DD:<tier>`, using the browser's local date. Generation is deterministic (no `Math.random`, no time-based cutoffs) and runs in a Web Worker.
-- `engine/daily.ts` lists the generator versions with start dates. A date uses the latest version that starts on or before it, so a new version never changes an earlier day. Version 1 applies until 2026-12-01, version 2 from 2026-12-02 to 2026-12-03 and version 3 from 2026-12-04.
-- Version 1 goes through the cells once in random order and removes each given if the grader, using only the tier's rules, still solves the puzzle without guessing. It stops at the tier's `minGivens`.
+- `engine/daily.ts` lists the generator versions with start dates, each with its pattern list and number of removal orders, and `engine/generator.ts` is the one generator they all run through. A date uses the latest version that starts on or before it, so a new version never changes an earlier day. Version 1 applies until 2026-12-01, version 2 from 2026-12-02 to 2026-12-03 and version 3 from 2026-12-04.
+- Version 1 has no patterns. It goes through the cells once in random order and removes each given if the grader, using only the tier's rules, still solves the puzzle without guessing. It stops at the tier's `minGivens`.
 - Version 2 makes the givens follow a pattern, so the clues have a shape. It shuffles the patterns that fit the tile set and takes the first whose givens come within the tier's cap (easy 16, medium 8, hard 11, expert 13; whole pipes gets 3 more). If none does, it removes givens with no pattern and accepts the result, even over the cap.
 - Version 3 uses the same method with four patterns removed from the list: the left-right mirror, the diagonal mirror and both isolated patterns, whose givens look scattered. It also adds the inward and outward patterns. Everything else (caps, removal, fallback) is unchanged.
 - A pattern starts from the largest set it allows. When that set does not solve, or has fewer than `minGivens` cells, the pattern fails at once, because more givens never make the grader do worse. Otherwise it removes givens (single cells, or whole groups such as orbits or pipe networks) in random order, and a removal is kept only while the tier's rules still solve the puzzle and `minGivens` remain. Most patterns try 5 removal orders and keep the fewest givens. Isolated tries 5 random starting sets with one order each. Closed outline builds a few valid sets, then does 5 removals from sets drawn from them.
-- Patterns (`engine/patterns.ts`, each with a predicate that checks a set of givens). Version 2 uses all of them. Version 3 leaves out the left-right mirror, the diagonal mirror and both isolated patterns, and adds inward and outward:
+- Patterns (`engine/patterns.ts`, each with a predicate that checks a set of givens). Each version in `engine/daily.ts` lists the ones it uses, in order. Version 2 uses all but inward and outward. Version 3 leaves out the left-right mirror, the diagonal mirror and both isolated patterns, and adds inward and outward:
   - Symmetry: the givens are a union of cell orbits under rotation by 180 or 90 degrees, a left-right mirror (not in v3), a diagonal mirror (not in v3), both mirrors, or all eight symmetries of the square. The tiles need not match.
   - Allowed cells: the frame (outer rows and columns), the two diagonals, the tiles of one colour (one pattern per class in the set, and one for empty and cross together), or the tiles that say nothing about direction (empty, cross, straight).
   - Inward and outward (v3 only, not on easy, where too few cells qualify to reach its minimum givens): the givens are cells whose solution tile suits that place on a grid without wrap. The centre band is the middle row and column (the middle two of each on an even grid). The cells in both are the centre, the rest of the band on each side are four arms, and the other cells are four quadrants. In the centre the tile is empty, cross or a straight. In a quadrant it is the corner whose arms point at the centre (inward) or away from it (outward). On an arm it is a straight running along the arm, or a stub or T whose stem points at the centre (inward) or away from it (outward).
@@ -74,7 +74,7 @@ The only text is the title, the tier labels, the share menu's two item labels an
 
 ## Code layout
 
-- `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, generator, daily (versions), patterns, board (walls and the placement rule), validate, fit, hotbarOrder.
+- `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, puzzle (the `Puzzle` type), generator, daily (versions, seed and local date), patterns, board (walls and the placement rule), validate, fit, hotbarOrder.
 - `src/game/` holds game state, storage and share codes; `src/components/` the Vue UI.
 - Shared components and theme tokens are in `src/ui/`.
 - Tests: Vitest for the engine and components, Playwright for end-to-end.

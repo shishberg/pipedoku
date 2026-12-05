@@ -1,7 +1,7 @@
-import { agreesWithDecidedWalls, canPlace, canPlaceOn, finishedTile, modelOf, wallIndex, type Walls } from './board';
-import type { Puzzle } from './generator';
+import { agreesWithDecidedWalls, canPlace, canPlaceOn, finishedTile, neighbourCell, tileWalls, type Walls } from './board';
+import type { Puzzle } from './puzzle';
 import { validate } from './validate';
-import { DIRS, hasArm, type Tile } from './tiles';
+import { DIRS, type Tile } from './tiles';
 
 /**
  * True when `tile` can be placed in `cell` without breaking a rule:
@@ -14,14 +14,13 @@ import { DIRS, hasArm, type Tile } from './tiles';
  */
 export function tileFits(puzzle: Puzzle, board: Walls, cell: number, tile: Tile): boolean {
   if (!canPlace(puzzle, cell, tile)) return false;
-  const m = modelOf(puzzle);
-  if (finishedTile(m, board, cell) !== null ? !canPlaceOn(puzzle, board, cell, tile) : !agreesWithDecidedWalls(m, board, cell, tile)) return false;
+  if (finishedTile(puzzle, board, cell) !== null ? !canPlaceOn(puzzle, board, cell, tile) : !agreesWithDecidedWalls(puzzle, board, cell, tile)) return false;
   const placed = [...board];
-  for (const d of DIRS) placed[wallIndex(m, cell, d)] = hasArm(tile, d) ? 'pipe' : 'none';
+  for (const [i, w] of tileWalls(puzzle, cell, tile)) placed[i] = w;
   const touched = new Set([cell]);
   for (const d of DIRS) {
-    const n = m.neighbour[cell * 4 + d]!;
-    if (finishedTile(m, board, n) === null && finishedTile(m, placed, n) !== null) touched.add(n);
+    const n = neighbourCell(puzzle, cell, d);
+    if (finishedTile(puzzle, board, n) === null && finishedTile(puzzle, placed, n) !== null) touched.add(n);
   }
   return validate(puzzle, placed).violations.every((v) => (v.type === 'duplicate' ? !v.cells.some((c) => touched.has(c)) : !touched.has(v.cell)));
 }

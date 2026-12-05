@@ -1,10 +1,10 @@
 import type { Layout } from '../ui/index.ts';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
-import type { Puzzle } from '../engine/generator';
+import type { Puzzle } from '../engine/puzzle';
 import { DIRS, type Tile } from '../engine/tiles';
 import { hotbarOrder, type HotbarShape } from '../engine/hotbarOrder';
-import { cellArms, fixedWalls, modelOf, wallIndex } from '../engine/board';
+import { cellArms, initialBoard, wallIndex } from '../engine/board';
 import { useHotbarColumns } from './hotbarColumns';
 import { trackGesture } from './pointerGesture';
 
@@ -132,12 +132,11 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>) {
     /** Pointer down on a board cell: dragging an open cell off the board clears it. */
     pressCell(e: PointerEvent, cell: number): void {
       if (game.puzzle.givens[cell] !== null || game.locked) return;
-      const arms = cellArms(modelOf(game.puzzle), game.board, cell);
+      const arms = cellArms(game.puzzle, game.board, cell);
       const tile = game.tiles[cell] ?? null;
       const mask = arms.reduce((m, a, d) => (a === 'pipe' ? m | (1 << d) : m), 0);
-      const fixed = fixedWalls(game.puzzle);
-      const m = modelOf(game.puzzle);
-      if (tile === null && DIRS.every((d) => fixed[wallIndex(m, cell, d)] !== null || arms[d] === 'ghost')) return;
+      const initial = initialBoard(game.puzzle);
+      if (tile === null && DIRS.every((d) => initial[wallIndex(game.puzzle, cell, d)] !== 'ghost' || arms[d] === 'ghost')) return;
       track(e, tile ?? mask, tile === null ? cell : null, false, false, (_, onBoard) => {
         if (!onBoard) game.clearCell(cell);
       });

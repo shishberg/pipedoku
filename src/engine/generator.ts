@@ -1,73 +1,69 @@
-import { grade } from './grader';
+import type { Pattern } from './patterns';
+import { allCells, givensOf, removeBest, type SearchContext } from './removal';
+import { createRng, type Rng } from './rng';
 import { randomSolution } from './solver';
 import { hasTranslationSymmetry } from './symmetry';
-import { createRng, type Rng } from './rng';
-import { TIERS, tierTileSets, type TierId } from './tiers';
-import { tileClass, type Tile } from './tiles';
+import { TIERS, type TierId, type TierSpec } from './tiers';
+import { tileClass, tilesOfClasses, type Tile } from './tiles';
+import type { DailyPuzzle } from './puzzle';
 
-export interface Puzzle {
-  tier: TierId;
-  size: number;
-  /** The allowed tile set, sorted ascending. */
-  tiles: Tile[];
-  /** Row-major. Null cells are for the player to fill. */
-  givens: (Tile | null)[];
-  /** The full solution. Daily puzzles always have it. A puzzle decoded from a share link does not: the link says nothing about it, and the puzzle may have none or many. */
-  solution?: Tile[];
+/** What differs between generator versions. */
+export interface GeneratorConfig {
+  /** Tried in a random order before plain removal. Their order decides what the rng shuffle returns, so it is part of the version's output. */
+  patterns: readonly Pattern[];
+  /** Random removal orders tried when no pattern applies; the one that leaves the fewest givens wins. */
+  orders: number;
 }
 
-/** A puzzle the generator made, which always has its solution. */
-export type DailyPuzzle = Puzzle & { solution: Tile[] };
-
-/** `date` is a local-date string, YYYY-MM-DD. */
-export function dailySeed(date: string, tier: TierId): string {
-  return `pipedoku:v1:${date}:${tier}`;
+/** A generated puzzle and the id of the pattern its givens follow, or null when none applies. */
+export interface Generated {
+  puzzle: DailyPuzzle;
+  pattern: string | null;
 }
 
-export function localDateString(d: Date): string {
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
+/** The most givens a pattern may leave, per tier. */
+export const CAPS: Record<TierId, number> = { easy: 16, medium: 8, hard: 11, expert: 13 };
 
-/** Draws one of the tier's tile sets. */
-export function tileSetFor(tier: TierId, rng: Rng): Tile[] {
-  const sets = tierTileSets(tier);
-  return sets[rng.int(sets.length)]!.slice();
+/** Draws one of the spec's tile sets. */
+export function tileSetFor(spec: TierSpec, rng: Rng): Tile[] {
+  return tilesOfClasses(spec.sets[rng.int(spec.sets.length)]!);
 }
 
 /** Draws random solutions until one has no translation symmetry. Throws when `maxDraws` draws all have it, so a set that only allows symmetric solutions cannot hang the generator. */
-export function asymmetricSolution(tier: TierId, size: number, tiles: Tile[], rng: Rng, maxDraws = 200): Tile[] {
+export function asymmetricSolution(size: number, tiles: Tile[], rng: Rng, maxDraws = 200): Tile[] {
   const set = [...new Set(tiles.map(tileClass))].join('+');
   for (let draw = 0; draw < maxDraws; draw++) {
     const solution = randomSolution({ size, tiles }, rng);
-    if (solution === null) throw new Error(`no solution exists for tier ${tier} with tile set ${set}`);
+    if (solution === null) throw new Error(`no solution exists for tile set ${set}`);
     if (!hasTranslationSymmetry(solution, size)) return solution;
   }
-  throw new Error(`no solution without translation symmetry in ${maxDraws} draws for tier ${tier} with tile set ${set}`);
+  throw new Error(`no solution without translation symmetry in ${maxDraws} draws for tile set ${set}`);
 }
 
 /**
- * Deterministic per (tier, seed). Draws one of the tier's tile sets, then starts from a random full solution without translation symmetry and drops givens in random order
- * while the tier's grader rules still solve the puzzle, down to the tier's givens floor. The rules only remove
- * candidates no solution can use and the givens come from a real solution, so a full grader solve implies the
- * solution is unique. Removal is monotone (a given that cannot be dropped now cannot be dropped after more are
- * gone), so one pass leaves a minimal set.
+ * Deterministic per (config, tier, seed). Draws one of the spec's tile sets, then starts from a random full solution without translation symmetry.
+ * It tries the patterns that fit the tile set and tier in random order and takes the first whose givens come within the cap. When none does, it
+ * drops givens in random order with no pattern and accepts the result even over the cap. Removal stops while the grader's rules still solve the
+ * puzzle, at the spec's givens floor. The rules only remove candidates no solution can use and the givens come from a real solution, so a full
+ * grader solve implies the solution is unique. `spec` defaults to the tier's.
  */
-export function generate(tier: TierId, seed: string): DailyPuzzle {
-  const { size, rules, minGivens } = TIERS[tier];
+export function generate(config: GeneratorConfig, tier: TierId, seed: string, spec: TierSpec = TIERS[tier]): Generated {
+  const { size, rules, minGivens } = spec;
   const rng = createRng(seed);
-  const tiles = tileSetFor(tier, rng);
-  const solution = asymmetricSolution(tier, size, tiles, rng);
-  const givens: (Tile | null)[] = solution.slice();
-  const order = rng.shuffle(Array.from({ length: size * size }, (_, i) => i));
-  let remaining = size * size;
-  for (const cell of order) {
-    if (remaining <= minGivens) break;
-    const kept = givens[cell]!;
-    givens[cell] = null;
-    const ok = grade({ size, tiles, givens }, rules).solved;
-    if (ok) remaining--;
-    else givens[cell] = kept;
+  const tiles = tileSetFor(spec, rng);
+  const solution = asymmetricSolution(size, tiles, rng);
+  const classes = [...new Set(tiles.map(tileClass))];
+  const context = (cap: number): SearchContext => ({ size, tiles, rules, minGivens, cap, rng, solution });
+  const build = (cells: readonly number[], pattern: string | null): Generated => ({
+    puzzle: { tier, size, tiles, givens: givensOf(solution, cells), solution },
+    pattern,
+  });
+  for (const pattern of rng.shuffle(config.patterns.filter((p) => p.applies(classes, tier)))) {
+    const cap = CAPS[tier] + pattern.capBonus;
+    const cells = pattern.run(context(cap));
+    if (cells !== null && cells.length <= cap) return build(cells, pattern.id);
   }
-  return { tier, size, tiles, givens, solution };
+  const cells = removeBest(context(CAPS[tier]), allCells(size), undefined, config.orders);
+  if (cells === null) throw new Error(`no givens solve tier ${tier}`);
+  return build(cells, null);
 }

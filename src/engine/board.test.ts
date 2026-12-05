@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { canPlace, canPlaceOn, cellArms, finishedTile, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall } from './board';
-import type { Puzzle } from './generator';
+import { canPlace, canPlaceOn, cellArms, finishedTile, initialBoard, nextWall, wallIndex, wallsFit, type Wall } from './board';
+import type { Puzzle } from './puzzle';
 
 /** 4x4, the four elbows, cell 0 is a given N+E elbow. */
 const puzzle: Puzzle = {
@@ -9,38 +9,37 @@ const puzzle: Puzzle = {
   tiles: [3, 6, 9, 12],
   givens: Array.from({ length: 16 }, (_, i) => (i === 0 ? 3 : null)),
 };
-const m = modelOf(puzzle);
 
 describe('wallIndex', () => {
   it('gives a cell its own east and south walls', () => {
-    expect(wallIndex(m, 5, 1)).toBe(10);
-    expect(wallIndex(m, 5, 2)).toBe(11);
+    expect(wallIndex(puzzle, 5, 1)).toBe(10);
+    expect(wallIndex(puzzle, 5, 2)).toBe(11);
   });
 
   it('shares each wall with the neighbour that faces it', () => {
-    expect(wallIndex(m, 6, 3)).toBe(wallIndex(m, 5, 1));
-    expect(wallIndex(m, 9, 0)).toBe(wallIndex(m, 5, 2));
+    expect(wallIndex(puzzle, 6, 3)).toBe(wallIndex(puzzle, 5, 1));
+    expect(wallIndex(puzzle, 9, 0)).toBe(wallIndex(puzzle, 5, 2));
   });
 
   it('shares walls across the wrap', () => {
-    expect(wallIndex(m, 4, 3)).toBe(wallIndex(m, 7, 1));
-    expect(wallIndex(m, 1, 0)).toBe(wallIndex(m, 13, 2));
+    expect(wallIndex(puzzle, 4, 3)).toBe(wallIndex(puzzle, 7, 1));
+    expect(wallIndex(puzzle, 1, 0)).toBe(wallIndex(puzzle, 13, 2));
   });
 });
 
-describe('fixed walls', () => {
+describe('initial board', () => {
   it('are the four walls of every given, set from its arms', () => {
-    const fixed = fixedWalls(puzzle);
-    expect(cellArms(m, fixed.map((f) => f ?? 'ghost'), 0)).toEqual(['pipe', 'pipe', 'none', 'none']);
-    expect(fixed.filter((f) => f !== null)).toHaveLength(4);
+    const initial = initialBoard(puzzle);
+    expect(cellArms(puzzle, initial, 0)).toEqual(['pipe', 'pipe', 'none', 'none']);
+    expect(initial.filter((w) => w !== 'ghost')).toHaveLength(4);
   });
 
   it('start the board, with every other wall ghosted', () => {
     const board = initialBoard(puzzle);
     expect(board).toHaveLength(32);
-    expect(finishedTile(m, board, 0)).toBe(3);
-    expect(cellArms(m, board, 1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
-    expect(finishedTile(m, board, 5)).toBeNull();
+    expect(finishedTile(puzzle, board, 0)).toBe(3);
+    expect(cellArms(puzzle, board, 1)).toEqual(['ghost', 'ghost', 'ghost', 'pipe']);
+    expect(finishedTile(puzzle, board, 5)).toBeNull();
   });
 });
 
@@ -65,7 +64,7 @@ describe('canPlaceOn', () => {
   /** The board with `tile` set on all four walls of `cell`, whatever was there. */
   const withTile = (board: readonly Wall[], cell: number, tile: number): Wall[] => {
     const b = [...board];
-    for (const d of [0, 1, 2, 3] as const) b[wallIndex(m, cell, d)] = tile & (1 << d) ? 'pipe' : 'none';
+    for (const d of [0, 1, 2, 3] as const) b[wallIndex(puzzle, cell, d)] = tile & (1 << d) ? 'pipe' : 'none';
     return b;
   };
   const start = initialBoard(puzzle);
@@ -121,12 +120,12 @@ describe('nextWall', () => {
   /** Cell 5's north, south and west walls decided; its east wall (shared with cell 6) is left to the test. */
   const around5 = (n: Wall, s: Wall, w: Wall): Wall[] => {
     const b = [...start];
-    b[wallIndex(m, 5, 0)] = n;
-    b[wallIndex(m, 5, 2)] = s;
-    b[wallIndex(m, 5, 3)] = w;
+    b[wallIndex(puzzle, 5, 0)] = n;
+    b[wallIndex(puzzle, 5, 2)] = s;
+    b[wallIndex(puzzle, 5, 3)] = w;
     return b;
   };
-  const withEast = (b: readonly Wall[], v: Wall): Wall[] => b.map((x, i) => (i === wallIndex(m, 5, 1) ? v : x));
+  const withEast = (b: readonly Wall[], v: Wall): Wall[] => b.map((x, i) => (i === wallIndex(puzzle, 5, 1) ? v : x));
 
   it('follows ghost, pipe, none, ghost when nothing is ruled out', () => {
     expect(nextWall(puzzle, start, 5, 1)).toBe('pipe');
@@ -161,8 +160,8 @@ describe('nextWall', () => {
 
   it('skips a state that no tile fits even while a wall of the cell is still undecided', () => {
     const b = [...start];
-    b[wallIndex(m, 5, 0)] = 'pipe';
-    b[wallIndex(m, 5, 3)] = 'pipe'; // south is ghost. East pipe would give N+E+W, which no elbow matches; east none fits N+W.
+    b[wallIndex(puzzle, 5, 0)] = 'pipe';
+    b[wallIndex(puzzle, 5, 3)] = 'pipe'; // south is ghost. East pipe would give N+E+W, which no elbow matches; east none fits N+W.
     expect(nextWall(puzzle, b, 5, 1)).toBe('none');
     expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
     expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
@@ -170,15 +169,15 @@ describe('nextWall', () => {
 
   it('uses the normal cycle when both states leave a cell with no matching tile', () => {
     const b = [...start];
-    b[wallIndex(m, 5, 0)] = 'pipe';
-    b[wallIndex(m, 5, 2)] = 'pipe'; // N and S pipes: no elbow, whatever the east wall is
+    b[wallIndex(puzzle, 5, 0)] = 'pipe';
+    b[wallIndex(puzzle, 5, 2)] = 'pipe'; // N and S pipes: no elbow, whatever the east wall is
     expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
     expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
   });
 
   it('uses the normal cycle when a cell has one decided wall and every state still matches', () => {
     const b = [...start];
-    b[wallIndex(m, 5, 0)] = 'pipe';
+    b[wallIndex(puzzle, 5, 0)] = 'pipe';
     expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
     expect(nextWall(puzzle, withEast(b, 'pipe'), 5, 1)).toBe('none');
     expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
@@ -186,8 +185,8 @@ describe('nextWall', () => {
 
   it('checks the neighbour across the wall when it has ghost walls', () => {
     const b = [...start];
-    b[wallIndex(m, 6, 0)] = 'pipe';
-    b[wallIndex(m, 6, 1)] = 'pipe'; // cell 6: N and E pipes, south ghost. A west pipe would give N+E+W, which no elbow matches.
+    b[wallIndex(puzzle, 6, 0)] = 'pipe';
+    b[wallIndex(puzzle, 6, 1)] = 'pipe'; // cell 6: N and E pipes, south ghost. A west pipe would give N+E+W, which no elbow matches.
     expect(nextWall(puzzle, b, 5, 1)).toBe('none');
     expect(nextWall(puzzle, b, 6, 3)).toBe('none');
     expect(nextWall(puzzle, withEast(b, 'none'), 5, 1)).toBe('ghost');
@@ -195,10 +194,10 @@ describe('nextWall', () => {
 
   it('ignores a cell that rules out both states and still applies the skip from the other cell', () => {
     const b = [...start];
-    b[wallIndex(m, 5, 0)] = 'pipe';
-    b[wallIndex(m, 5, 2)] = 'pipe'; // cell 5 matches no elbow, so it rules out both states
-    b[wallIndex(m, 6, 0)] = 'pipe';
-    b[wallIndex(m, 6, 1)] = 'pipe'; // cell 6 rules out a west pipe, which would make a T
+    b[wallIndex(puzzle, 5, 0)] = 'pipe';
+    b[wallIndex(puzzle, 5, 2)] = 'pipe'; // cell 5 matches no elbow, so it rules out both states
+    b[wallIndex(puzzle, 6, 0)] = 'pipe';
+    b[wallIndex(puzzle, 6, 1)] = 'pipe'; // cell 6 rules out a west pipe, which would make a T
     expect(nextWall(puzzle, b, 5, 1)).toBe('none');
     expect(nextWall(puzzle, b, 6, 3)).toBe('none');
   });
@@ -212,7 +211,7 @@ describe('nextWall', () => {
 
   it('rules a state out because of the neighbour that shares the wall', () => {
     const b = [...start];
-    for (const [d, w] of [[0, 'pipe'], [1, 'none'], [2, 'none']] as const) b[wallIndex(m, 6, d)] = w;
+    for (const [d, w] of [[0, 'pipe'], [1, 'none'], [2, 'none']] as const) b[wallIndex(puzzle, 6, d)] = w;
     // Cell 6 would be the stub N if its west wall were none.
     expect(nextWall(puzzle, b, 5, 1)).toBe('pipe');
     expect(nextWall(puzzle, b, 6, 3)).toBe('pipe');
@@ -221,8 +220,24 @@ describe('nextWall', () => {
 
   it('works across the wrap', () => {
     const b = [...start];
-    for (const [d, w] of [[0, 'pipe'], [2, 'none'], [1, 'none']] as const) b[wallIndex(m, 4, d)] = w;
+    for (const [d, w] of [[0, 'pipe'], [2, 'none'], [1, 'none']] as const) b[wallIndex(puzzle, 4, d)] = w;
     // Cell 7's east wall is cell 4's west wall, and cell 4 would be the stub N if that wall were none.
     expect(nextWall(puzzle, b, 7, 1)).toBe('pipe');
+  });
+});
+
+describe('wallsFit', () => {
+  const solved = (): Wall[] => [...initialBoard(puzzle)];
+
+  it('rejects walls of the wrong length', () => {
+    for (const walls of [solved().slice(0, 31), [...solved(), 'ghost' as const], []]) expect(wallsFit(puzzle, walls)).toBe(false);
+    expect(wallsFit(puzzle, solved())).toBe(true);
+  });
+
+  it('rejects a wall beside a given that differs from it', () => {
+    const walls = solved();
+    const i = wallIndex(puzzle, 0, 1);
+    walls[i] = walls[i] === 'pipe' ? 'none' : 'pipe';
+    expect(wallsFit(puzzle, walls)).toBe(false);
   });
 });

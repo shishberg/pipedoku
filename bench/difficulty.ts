@@ -1,5 +1,6 @@
 /**
- * Measures how hard each tier's daily puzzles are, and how hard some candidate tiers would be.
+ * Measures how hard puzzles from generator v1 (givens removed in random order, no pattern) are for each tier's spec and for some candidate specs.
+ * It does not measure the puzzles that ship now: those use patterns and have fewer givens. For those, see the givens column of `pnpm bench`.
  *
  * For each puzzle it records:
  * - open: cells the player fills (cells minus givens).
@@ -11,15 +12,16 @@
  *
  * Usage: pnpm difficulty [days]
  */
-import { asymmetricSolution } from '../src/engine/generator';
-import { grade, type RuleId } from '../src/engine/grader';
-import { createRng } from '../src/engine/rng';
-import { TIERS, TIER_IDS, type TierSpec } from '../src/engine/tiers';
-import { tilesOfClasses, type Tile } from '../src/engine/tiles';
+import { dailySeed, VERSIONS } from '../src/engine/daily';
+import { generate } from '../src/engine/generator';
+import { grade, RULE_ORDER, type RuleId } from '../src/engine/grader';
+import { TIERS, type TierId, type TierSpec } from '../src/engine/tiers';
+import { printTable } from './table';
 
+const V1 = VERSIONS[0]!;
 const DAYS = Number(process.argv[2] ?? 60);
 const START = Date.UTC(2026, 0, 1);
-const BASIC: RuleId[] = ['edge', 'single', 'hidden'];
+const BASIC = RULE_ORDER.slice(0, 3);
 const WEIGHT: Partial<Record<RuleId, number>> = { agree: 10, subset: 25, probe: 60 };
 
 const SETS_8 = TIERS.easy.sets;
@@ -37,25 +39,6 @@ const CANDIDATES: Record<string, TierSpec> = {
   'probe 10x10, min 0': { size: 10, sets: SETS_10, rules: [...BASIC, 'agree', 'subset', 'probe'], minGivens: 0 },
 };
 
-/** The same steps as `generate`, for any spec. */
-function generateSpec(spec: TierSpec, seed: string): { size: number; tiles: Tile[]; givens: (Tile | null)[] } {
-  const rng = createRng(seed);
-  const sets = spec.sets.map((s) => tilesOfClasses(s));
-  const tiles = sets[rng.int(sets.length)]!.slice();
-  const solution = asymmetricSolution('easy', spec.size, tiles, rng);
-  const givens: (Tile | null)[] = solution.slice();
-  const order = rng.shuffle(Array.from({ length: spec.size ** 2 }, (_, i) => i));
-  let remaining = spec.size ** 2;
-  for (const cell of order) {
-    if (remaining <= spec.minGivens) break;
-    const kept = givens[cell]!;
-    givens[cell] = null;
-    if (grade({ size: spec.size, tiles, givens }, spec.rules).solved) remaining--;
-    else givens[cell] = kept;
-  }
-  return { size: spec.size, tiles, givens };
-}
-
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length % 2 ? s[(s.length - 1) / 2]! : (s[s.length / 2 - 1]! + s[s.length / 2]!) / 2;
@@ -70,8 +53,8 @@ for (const [name, spec] of Object.entries(CANDIDATES)) {
   const score: number[] = [];
   for (let day = 0; day < DAYS; day++) {
     const date = new Date(START + day * 86_400_000).toISOString().slice(0, 10);
-    const tierId = (TIER_IDS as readonly string[]).includes(name) ? name : `candidate-${name}`;
-    const p = generateSpec(spec, `pipedoku:v1:${date}:${tierId}`);
+    const tier = name in TIERS ? (name as TierId) : 'easy';
+    const p = generate(V1, tier, dailySeed(date, tier), spec).puzzle;
     const openCells = p.givens.filter((g) => g === null).length;
     const basicSolved = grade(p, BASIC).tiles.filter((t, i) => t !== null && p.givens[i] === null).length;
     const used = grade(p, spec.rules).rulesUsed;
@@ -95,8 +78,5 @@ for (const [name, spec] of Object.entries(CANDIDATES)) {
 }
 
 const header = ['tier', 'grid', 'open cells', 'basic solves', 'agree stalls', 'subset stalls', 'probe stalls', 'score'];
-const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
-const line = (r: string[]): string => r.map((c, i) => c.padEnd(widths[i]!)).join('  ');
 console.log(`${DAYS} seeds each; ranges are min–median–max; basic solves is the median share of open cells solved before the first stall`);
-console.log(line(header));
-for (const r of rows) console.log(line(r));
+printTable(header, rows);

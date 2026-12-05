@@ -1,4 +1,4 @@
-import type { Puzzle } from '../engine/generator';
+import type { Puzzle } from '../engine/puzzle';
 import type { TierId } from '../engine/tiers';
 
 export interface LoadRequest {

@@ -1,9 +1,9 @@
 import { performance } from 'node:perf_hooks';
 import { generateDaily } from '../src/engine/daily';
-import { generate } from '../src/engine/generator';
 import { RULE_ORDER, grade } from '../src/engine/grader';
 import { countSolutions } from '../src/engine/solver';
 import { TIERS, TIER_IDS } from '../src/engine/tiers';
+import { printTable } from './table';
 
 const DAYS = Number(process.env.BENCH_DAYS ?? 40);
 // Starts at the first day of generator v2, so the bench times what ships.
@@ -12,7 +12,7 @@ const START = Date.UTC(2026, 11, 2);
 const pct = (sorted: number[], p: number): number => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!;
 const fmt = (n: number): string => n.toFixed(1);
 
-for (const tier of TIER_IDS) generate(tier, 'warmup');
+for (const tier of TIER_IDS) generateDaily('2026-12-04', tier);
 
 const rows: string[][] = [];
 for (const tier of TIER_IDS) {
@@ -55,8 +55,5 @@ for (const tier of TIER_IDS) {
 }
 
 const header = ['tier', 'grid', 'median ms', 'p95 ms', 'max ms', 'givens min/med/max', 'puzzles that used rule', 'top rule needed', 'patterns', 'invalid'];
-const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
-const line = (r: string[]): string => r.map((c, i) => c.padEnd(widths[i]!)).join('  ');
 console.log(`${DAYS} daily seeds per tier, node ${process.version}`);
-console.log(line(header));
-for (const r of rows) console.log(line(r));
+printTable(header, rows);

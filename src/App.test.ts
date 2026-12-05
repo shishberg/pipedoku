@@ -1,11 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import App from './App.vue';
-import { generate } from './engine/generator';
+import { fixturePuzzle, memoryBackend, smallPuzzle, solve } from './game/testing';
 import { TIER_IDS } from './engine/tiers';
 import type { PuzzleLoader } from './game/loader';
 import { createStore } from './game/storage';
-import { memoryBackend, smallPuzzle, solve } from './game/testing';
 import { createGame } from './game/game';
 
 const mountApp = (props: Record<string, unknown>) =>
@@ -76,7 +75,7 @@ describe('App', () => {
   });
 
   it('renders a real generated puzzle', async () => {
-    const puzzle = generate('easy', 'test-seed');
+    const puzzle = fixturePuzzle('easy', 'test-seed');
     const wrapper = mountApp({ loader: { load: async () => puzzle } });
     await flushPromises();
     expect(wrapper.findAll('[data-art] [data-cell]')).toHaveLength(64);

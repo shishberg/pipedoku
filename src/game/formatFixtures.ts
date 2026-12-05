@@ -1,5 +1,5 @@
 import type { Wall, Walls } from '../engine/board';
-import type { Puzzle } from '../engine/generator';
+import type { Puzzle } from '../engine/puzzle';
 
 const WALL_OF_LETTER: Record<'g' | 'p' | 'n', Wall> = { g: 'ghost', p: 'pipe', n: 'none' };
 

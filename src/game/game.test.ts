@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { generate } from '../engine/generator';
-import { cellArms, fixedWalls, initialBoard, modelOf, wallIndex } from '../engine/board';
+import { fixturePuzzle, smallPuzzle, solve } from './testing';
+import type { Puzzle } from '../engine/puzzle';
+import { cellArms, initialBoard, wallIndex } from '../engine/board';
 import { createGame } from './game';
-import { smallPuzzle, solve } from './testing';
 
-const arms = (g: ReturnType<typeof createGame>, cell: number) => [...cellArms(modelOf(g.puzzle), g.board, cell)];
+const arms = (g: ReturnType<typeof createGame>, cell: number) => [...cellArms(g.puzzle, g.board, cell)];
 const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
 /** An open cell and a direction whose wall no given fixes, so cycling it changes the board. */
-const freeWall = (p: Parameters<typeof fixedWalls>[0]): [number, 0 | 1 | 2 | 3] => {
-  const fixed = fixedWalls(p);
-  const m = modelOf(p);
+const freeWall = (p: Puzzle): [number, 0 | 1 | 2 | 3] => {
+  const initial = initialBoard(p);
   for (let cell = 0; cell < p.givens.length; cell++) {
     if (p.givens[cell] !== null) continue;
-    for (const dir of [0, 1, 2, 3] as const) if (fixed[wallIndex(m, cell, dir)] === null) return [cell, dir];
+    for (const dir of [0, 1, 2, 3] as const) if (initial[wallIndex(p, cell, dir)] === 'ghost') return [cell, dir];
   }
   throw new Error('no free wall');
 };
@@ -156,7 +155,7 @@ describe('createGame', () => {
   });
 
   describe('solving', () => {
-    const puzzle = generate('easy', 'game-solve');
+    const puzzle = fixturePuzzle('easy', 'game-solve');
 
     it('records solved, locks the board and tells listeners', () => {
       const g = createGame(puzzle);
@@ -217,7 +216,7 @@ describe('createGame', () => {
   });
 
   describe('undo and redo', () => {
-    const puzzle = generate('easy', 'game-undo');
+    const puzzle = fixturePuzzle('easy', 'game-undo');
     const open = puzzle.givens.findIndex((x) => x === null);
 
     it('starts with nothing to undo or redo', () => {

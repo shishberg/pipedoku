@@ -1,11 +1,7 @@
 import { getModel, initialCandidates, lowestBitIndex, neighbourFit, type Model } from './model';
+import type { Grid } from './puzzle';
 import type { Rng } from './rng';
 import { popcount, type Tile } from './tiles';
-
-export interface SolverSpec {
-  size: number;
-  tiles: readonly Tile[];
-}
 
 interface Workspace {
   queue: Int32Array;
@@ -126,8 +122,8 @@ function dfs(s: Search, cands: Uint16Array): void {
   }
 }
 
-function run(spec: SolverSpec, givens: readonly (Tile | null)[], limit: number, rng: Rng | null): Search {
-  const m = getModel(spec.size, spec.tiles);
+function run(spec: Grid, givens: readonly (Tile | null)[], limit: number, rng: Rng | null): Search {
+  const m = getModel(spec);
   const s: Search = { m, ws: newWorkspace(m), limit, found: 0, rng, first: null };
   const cands = initialCandidates(m, givens);
   if (cands === null) return s;
@@ -137,12 +133,12 @@ function run(spec: SolverSpec, givens: readonly (Tile | null)[], limit: number, 
 }
 
 /** Counts solutions, stopping at `limit`. Use limit 2 to test uniqueness. */
-export function countSolutions(spec: SolverSpec, givens: readonly (Tile | null)[], limit: number): number {
+export function countSolutions(spec: Grid, givens: readonly (Tile | null)[], limit: number): number {
   return run(spec, givens, limit, null).found;
 }
 
 /** A uniformly-ordered random full solution, or null when none exists. */
-export function randomSolution(spec: SolverSpec, rng: Rng): Tile[] | null {
+export function randomSolution(spec: Grid, rng: Rng): Tile[] | null {
   const s = run(spec, new Array<Tile | null>(spec.size * spec.size).fill(null), 1, rng);
   if (s.first === null) return null;
   return Array.from(s.first, (mask) => s.m.tiles[lowestBitIndex(mask)]!);

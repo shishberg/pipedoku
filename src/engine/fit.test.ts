@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { initialBoard, modelOf, wallIndex, type Wall } from './board';
+import { initialBoard, wallIndex, type Wall } from './board';
 import { tileFits } from './fit';
-import type { Puzzle } from './generator';
+import type { Puzzle } from './puzzle';
 import { DIRS, hasArm } from './tiles';
 
 /** 4x4, the four elbows, cell 0 is a given N+E elbow. */
@@ -11,17 +11,16 @@ const puzzle: Puzzle = {
   tiles: [3, 6, 9, 12],
   givens: Array.from({ length: 16 }, (_, i) => (i === 0 ? 3 : null)),
 };
-const m = modelOf(puzzle);
 const start = initialBoard(puzzle);
 
 const withTile = (board: readonly Wall[], cell: number, tile: number): Wall[] => {
   const next = [...board];
-  for (const d of DIRS) next[wallIndex(m, cell, d)] = hasArm(tile, d) ? 'pipe' : 'none';
+  for (const d of DIRS) next[wallIndex(puzzle, cell, d)] = hasArm(tile, d) ? 'pipe' : 'none';
   return next;
 };
 const withWalls = (board: readonly Wall[], cell: number, walls: readonly (readonly [0 | 1 | 2 | 3, Wall])[]): Wall[] => {
   const next = [...board];
-  for (const [d, w] of walls) next[wallIndex(m, cell, d)] = w;
+  for (const [d, w] of walls) next[wallIndex(puzzle, cell, d)] = w;
   return next;
 };
 

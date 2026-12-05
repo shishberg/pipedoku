@@ -1,11 +1,10 @@
 import { grade, type RuleId } from './grader';
+import type { Grid } from './puzzle';
 import type { Rng } from './rng';
 import type { Tile } from './tiles';
 
 /** What a pattern needs to search for a set of givens that the tier's grader still solves. */
-export interface SearchContext {
-  size: number;
-  tiles: readonly Tile[];
+export interface SearchContext extends Grid {
   rules: readonly RuleId[];
   minGivens: number;
   /** The most givens the pattern may leave. */

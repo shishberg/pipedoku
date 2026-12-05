@@ -1,17 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asymmetricSolution, dailySeed, generate, tileSetFor } from './generator';
+import { dailySeed, VERSIONS } from './daily';
+import { asymmetricSolution, CAPS, generate, tileSetFor, type Generated } from './generator';
+import { grade } from './grader';
 import { createRng } from './rng';
 import { countSolutions, randomSolution } from './solver';
-import { grade } from './grader';
-import { TIERS, TIER_IDS, tierTileSets } from './tiers';
-import { tilesOfClasses } from './tiles';
 import { hasTranslationSymmetry } from './symmetry';
-
-describe('dailySeed', () => {
-  it('formats the seed', () => {
-    expect(dailySeed('2026-11-16', 'hard')).toBe('pipedoku:v1:2026-11-16:hard');
-  });
-});
+import { TIERS, TIER_IDS, tierTileSets, type TierId } from './tiers';
+import { tilesOfClasses } from './tiles';
 
 describe('tier sets', () => {
   // The generator redraws until a solution has no translation symmetry, so a set whose solutions all have it would never finish.
@@ -30,61 +25,76 @@ describe('tier sets', () => {
   it('asymmetricSolution throws instead of looping when every solution has translation symmetry', () => {
     // 10x10 straight+stub+T has only translation-symmetric solutions.
     const tiles = tilesOfClasses(['straight', 'stub', 'T']);
-    expect(() => asymmetricSolution('expert', 10, tiles, createRng('symmetric'), 3)).toThrow(/tier expert with tile set stub\+straight\+T/);
+    expect(() => asymmetricSolution(10, tiles, createRng('symmetric'), 3)).toThrow(/tile set stub\+straight\+T/);
   });
 
   it.each(TIER_IDS)('%s: tileSetFor draws every set of the tier and nothing else', (tier) => {
     const allowed = tierTileSets(tier).map((t) => JSON.stringify(t));
     const seen = new Set<string>();
-    for (let i = 0; i < 300; i++) seen.add(JSON.stringify(tileSetFor(tier, createRng(`pipedoku:v1:day-${i}:${tier}`))));
+    for (let i = 0; i < 300; i++) seen.add(JSON.stringify(tileSetFor(TIERS[tier], createRng(dailySeed(`day-${i}`, tier)))));
     expect([...seen].sort()).toEqual([...allowed].sort());
   });
 
   it('tileSetFor is deterministic per seed', () => {
-    expect(tileSetFor('hard', createRng('s'))).toEqual(tileSetFor('hard', createRng('s')));
+    expect(tileSetFor(TIERS.hard, createRng('s'))).toEqual(tileSetFor(TIERS.hard, createRng('s')));
   });
 });
 
-describe('generate', () => {
+/** Seeds per version and tier: the larger grids take longer to generate. */
+const SEEDS: Record<TierId, number>[] = [
+  { easy: 6, medium: 6, hard: 4, expert: 3 },
+  { easy: 40, medium: 40, hard: 30, expert: 20 },
+  { easy: 10, medium: 10, hard: 10, expert: 6 },
+];
+
+describe.each(VERSIONS.map((v, i) => [i + 1, v] as const))('generator v%i', (_n, version) => {
   it('is deterministic per seed and JSON-serialisable', () => {
-    const a = generate('easy', 'pipedoku:v1:2026-01-01:easy');
-    const b = generate('easy', 'pipedoku:v1:2026-01-01:easy');
-    expect(a).toEqual(b);
+    const seed = dailySeed(version.from, 'medium');
+    const a = generate(version, 'medium', seed);
+    expect(generate(version, 'medium', seed)).toEqual(a);
     expect(JSON.parse(JSON.stringify(a))).toEqual(a);
-    const c = generate('easy', 'pipedoku:v1:2026-01-02:easy');
-    expect(c).not.toEqual(a);
+    expect(generate(version, 'medium', dailySeed('2030-01-01', 'medium'))).not.toEqual(a);
   });
 
   for (const tier of TIER_IDS) {
-    it(`${tier}: unique, consistent with its solution, solvable by the tier's grader`, () => {
-      for (const day of ['2026-03-01', '2026-03-02']) {
-        const p = generate(tier, `pipedoku:v1:${day}:${tier}`);
+    it(`${tier}: valid puzzles within the cap, following the pattern they name`, () => {
+      const seeds = SEEDS[VERSIONS.indexOf(version)]![tier];
+      const spec = TIERS[tier];
+      let accepted = 0;
+      for (let k = 0; k < seeds; k++) {
+        const { puzzle: p, pattern }: Generated = generate(version, tier, dailySeed(`2027-01-${String(k + 1).padStart(2, '0')}`, tier));
+        const label = `${tier} ${k} ${pattern}`;
         expect(p.tier).toBe(tier);
-        expect(p.size).toBe(TIERS[tier].size);
+        expect(p.size).toBe(spec.size);
         expect(tierTileSets(tier)).toContainEqual(p.tiles);
         expect(p.givens).toHaveLength(p.size * p.size);
-        expect(p.tiles).toEqual([...p.tiles].sort((x, y) => x - y));
         p.givens.forEach((g, i) => {
-          if (g !== null) expect(g).toBe(p.solution[i]);
+          if (g !== null) expect(g, label).toBe(p.solution[i]);
         });
-        expect(countSolutions(p, p.givens, 2)).toBe(1);
-        const r = grade(p, TIERS[tier].rules);
-        expect(r.solved).toBe(true);
-        expect(r.tiles).toEqual(p.solution);
-        const given = p.givens.filter((g) => g !== null).length;
-        expect(given).toBeLessThanOrEqual(p.size * p.size * 0.5);
-        expect(given).toBeGreaterThanOrEqual(TIERS[tier].minGivens);
+        expect(countSolutions(p, p.givens, 2), label).toBe(1);
+        const r = grade(p, spec.rules);
+        expect(r.solved, label).toBe(true);
+        expect(r.tiles, label).toEqual(p.solution);
+        expect(hasTranslationSymmetry(p.solution, p.size), label).toBe(false);
+        const count = p.givens.filter((g) => g !== null).length;
+        expect(count, label).toBeGreaterThanOrEqual(spec.minGivens);
+        if (pattern !== null) {
+          accepted++;
+          const used = version.patterns.find((q) => q.id === pattern);
+          expect(used, label).toBeDefined();
+          expect(count, label).toBeLessThanOrEqual(CAPS[tier] + used!.capBonus);
+          expect(used!.holds(p.size, p.solution, p.givens), label).toBe(true);
+        }
       }
-    }, 60_000);
+      if (version.patterns.length > 0) expect(accepted).toBeGreaterThan(0);
+      else expect(accepted).toBe(0);
+    }, 300_000);
   }
+});
 
-  for (const tier of TIER_IDS) {
-    it(`${tier}: daily solutions have no translation symmetry`, () => {
-      for (let d = 1; d <= (TIERS[tier].size === 10 ? 12 : 30); d++) {
-        const day = `2026-04-${String(d).padStart(2, '0')}`;
-        const p = generate(tier, `pipedoku:v1:${day}:${tier}`);
-        expect(hasTranslationSymmetry(p.solution, p.size), day).toBe(false);
-      }
-    }, 120_000);
-  }
+describe('generator v3', () => {
+  it('never uses inward or outward on easy', () => {
+    // Without the tier limit, v3 picks inward for this date's easy puzzle.
+    expect(generate(VERSIONS[2]!, 'easy', dailySeed('2027-12-14', 'easy')).pattern).not.toMatch(/^(inward|outward)$/);
+  });
 });

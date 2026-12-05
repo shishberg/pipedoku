@@ -1,22 +1,30 @@
-import { dailySeed, generate, type DailyPuzzle } from './generator';
-import { generateV2, generateV3, type Generated } from './generatorV2';
+import { generate, type Generated, type GeneratorConfig } from './generator';
+import { PATTERNS, type PatternId } from './patterns';
+import type { DailyPuzzle } from './puzzle';
 import type { TierId } from './tiers';
 
-export interface Version {
+export interface Version extends GeneratorConfig {
   /** First local date, YYYY-MM-DD, the version applies to. */
   from: string;
-  generate(tier: TierId, seed: string): Generated;
 }
+
+const patternsOf = (...ids: PatternId[]): Version['patterns'] => ids.map((id) => PATTERNS[id]);
+
+const V2_PATTERNS: PatternId[] = [
+  'rot180', 'rot90', 'mirror-lr', 'mirror-diag', 'mirror-both', 'd4', 'frame', 'x', 'colour-stub', 'colour-straight', 'colour-L', 'colour-T', 'colour-violet',
+  'no-direction', 'isolated', 'isolated-diagonal', 'closed-outline', 'whole-pipes',
+];
+const SCATTERED: PatternId[] = ['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal'];
 
 /**
  * Generator versions in date order. A date uses the latest version that starts on or before it, so a generator change never alters an earlier day.
  * Never change a version's output: a change to the generator, its patterns, caps or rng use goes into a new version with a later start date, and the lock tests in `daily.test.ts` must keep passing.
- * v1 removes givens from a random order. v2 makes the givens follow a pattern. v3 drops the patterns whose givens look scattered.
+ * v1 removes givens from a random order. v2 makes the givens follow a pattern. v3 drops the patterns whose givens look scattered and adds inward and outward.
  */
 export const VERSIONS: readonly Version[] = [
-  { from: '2026-01-01', generate: (tier, seed) => ({ puzzle: generate(tier, seed), pattern: null }) },
-  { from: '2026-12-02', generate: generateV2 },
-  { from: '2026-12-04', generate: generateV3 },
+  { from: '2026-01-01', patterns: [], orders: 1 },
+  { from: '2026-12-02', patterns: patternsOf(...V2_PATTERNS), orders: 5 },
+  { from: '2026-12-04', patterns: patternsOf(...V2_PATTERNS.filter((id) => !SCATTERED.includes(id)), 'inward', 'outward'), orders: 5 },
 ];
 
 /** The version for a date. A date before the first version gets the first. */
@@ -25,8 +33,17 @@ export function versionFor(date: string): Version {
 }
 
 /** `date` is a local-date string, YYYY-MM-DD. */
+export function dailySeed(date: string, tier: TierId): string {
+  return `pipedoku:v1:${date}:${tier}`;
+}
+
+export function localDateString(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function generateDaily(date: string, tier: TierId): Generated {
-  return versionFor(date).generate(tier, dailySeed(date, tier));
+  return generate(versionFor(date), tier, dailySeed(date, tier));
 }
 
 export function dailyPuzzle(date: string, tier: TierId): DailyPuzzle {

@@ -1,5 +1,6 @@
 import { computed, shallowReactive, shallowRef } from 'vue';
-import { localDateString, type Puzzle } from '../engine/generator';
+import type { Puzzle } from '../engine/puzzle';
+import { localDateString } from '../engine/daily';
 import { TIER_IDS, type TierId } from '../engine/tiers';
 import type { Walls } from '../engine/board';
 import { createGame, type Game } from './game';

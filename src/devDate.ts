@@ -1,4 +1,4 @@
-import { localDateString } from './engine/generator';
+import { localDateString } from './engine/daily';
 
 /**
  * Development only: plays the daily puzzles of the date in `?date=YYYY-MM-DD`, with a small control to change it.
