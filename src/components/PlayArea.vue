@@ -36,7 +36,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
       </div>
     </template>
     <template #below>
-      <Hotbar :items="tiles" :selected="selected" label="Tiles" @press="pressSlot" @activate="toggle">
+      <Hotbar class="tiles" :items="tiles" :selected="selected" label="Tiles" @press="pressSlot" @activate="toggle">
         <template #item="{ item }">
           <svg viewBox="0 0 100 100" aria-hidden="true"><TileArt :tile="item" /></svg>
         </template>
@@ -61,6 +61,9 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 </template>
 
 <style scoped>
+.tiles {
+  --slot-hover: var(--cell-done-bg);
+}
 .board {
   position: relative;
   width: var(--board);

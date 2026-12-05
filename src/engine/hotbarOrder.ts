@@ -30,7 +30,7 @@ export function hotbarOrder(tiles: readonly Tile[], shape: HotbarShape): Tile[] 
   const key = `${shape}:${sorted.join(',')}`;
   const hit = cache.get(key);
   if (hit) return [...hit];
-  const order = shape === 'two-columns' ? searchTwoColumns(sorted) : search(sorted, shape);
+  const order = search(sorted, shape);
   cache.set(key, order);
   return [...order];
 }
@@ -73,88 +73,54 @@ function tables(tiles: readonly Tile[]): Tables {
   return { pair, higherClass, sameClassGreater, bits };
 }
 
-/** Exact search for a single row or column over (set of placed tiles, last tile): the cost of adding a tile depends only on those two. */
-function search(tiles: readonly Tile[], shape: 'row' | 'column'): Tile[] {
-  const n = tiles.length;
-  if (n < 2) return [...tiles];
-  const { pair, higherClass, sameClassGreater, bits } = tables(tiles);
-  const link = shape === 'row' ? pair(1, 3) : pair(2, 0);
-  const w = n + 1;
-  const full = (1 << n) - 1;
-  const cost = new Float64Array((1 << n) * n).fill(Infinity);
-  const from = new Int8Array((1 << n) * n).fill(-1);
-  for (let j = 0; j < n; j++) cost[(1 << j) * n + j] = 0;
-  for (let placed = 1; placed < full; placed++) {
-    for (let last = 0; last < n; last++) {
-      const here = cost[placed * n + last]!;
-      if (here === Infinity) continue;
-      for (let next = 0; next < n; next++) {
-        if ((placed >> next) & 1) continue;
-        const state = (placed | (1 << next)) * n + next;
-        const c = here + link[last * w + next]! + bits[placed & higherClass[next]!]! * CLASS_INVERSION + bits[placed & sameClassGreater[next]!]! * VALUE_INVERSION;
-        if (c < cost[state]!) {
-          cost[state] = c;
-          from[state] = last;
-        }
-      }
-    }
-  }
-  let last = 0;
-  for (let l = 1; l < n; l++) if (cost[full * n + l]! < cost[full * n + last]!) last = l;
-  const order: Tile[] = [];
-  let placed = full;
-  while (last >= 0) {
-    order.push(tiles[last]!);
-    const prev = from[placed * n + last]!;
-    placed ^= 1 << last;
-    last = prev;
-  }
-  return order.reverse();
-}
-
 /**
- * Exact search for two columns, one grid row at a time. A row's cost depends on the tiles already placed (for
- * inversions) and on the previous row's two tiles (for the pairs between rows), so the state is (placed set, previous
- * row's left tile, previous row's right tile). With an odd count the last row has only its left tile.
+ * Exact search, one grid row at a time. A row's cost depends on the tiles already placed (for inversions) and on the
+ * previous row's tiles (for the pairs between rows), so the state is (placed set, previous row's left tile, previous
+ * row's right tile). A `row` or `column` hotbar is a chain of rows of one tile, joined east to west or north to south.
+ * `two-columns` rows hold two tiles; with an odd count the last row has only its left tile.
  */
-function searchTwoColumns(tiles: readonly Tile[]): Tile[] {
+function search(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
   const n = tiles.length;
   if (n < 2) return [...tiles];
   const { pair, higherClass, sameClassGreater, bits } = tables(tiles);
-  const down = pair(2, 0);
+  const width = shape === 'two-columns' ? 2 : 1;
+  const down = shape === 'row' ? pair(1, 3) : pair(2, 0);
   const across = pair(1, 3);
   const none = n;
   const w = n + 1;
+  // A row of one tile has no right tile, so its state has no room for one.
+  const rights = width === 1 ? 1 : w;
+  const noRight = width === 1 ? 0 : none;
   const full = (1 << n) - 1;
-  const id = (placed: number, left: number, right: number): number => (placed * w + left) * w + right;
-  const cost = new Float64Array((1 << n) * w * w).fill(Infinity);
+  const id = (placed: number, left: number, right: number): number => (placed * w + left) * rights + right;
+  const cost = new Float64Array((1 << n) * w * rights).fill(Infinity);
   const parent = new Int32Array(cost.length).fill(-1);
-  const start = id(0, none, none);
+  const start = id(0, none, noRight);
   cost[start] = 0;
   /** Inversions caused by adding `tile` after the tiles in `placed`. */
   const inversions = (placed: number, tile: number): number =>
     bits[placed & higherClass[tile]!]! * CLASS_INVERSION + bits[placed & sameClassGreater[tile]!]! * VALUE_INVERSION;
-  // Every row but a lone last one adds two tiles, so only masks with an even number of bits are reachable until the end.
   for (let placed = 0; placed < full; placed += 1) {
-    if (bits[placed]! % 2 === 1) continue;
-    const first = placed * w * w;
+    // Two-tile rows are the only way to add tiles in twos, so odd masks are reachable only as the end.
+    if (width === 2 && bits[placed]! % 2 === 1) continue;
+    const first = id(placed, 0, 0);
     for (let a = 0; a < n; a++) {
       if ((placed >> a) & 1) continue;
       const withA = placed | (1 << a);
       const aCost = inversions(placed, a);
-      if (withA === full) {
-        // The last row of an odd count: only a left tile.
+      if (width === 1 || withA === full) {
+        // A row of one tile: just a left tile.
         let best = Infinity;
         let from = -1;
         for (let left = 0; left <= n; left++) {
-          for (let right = 0; right <= n; right++) {
-            const here = cost[first + left * w + right]!;
+          for (let right = 0; right < rights; right++) {
+            const here = cost[first + left * rights + right]!;
             if (here === Infinity) continue;
             const c = here + down[left * w + a]!;
-            if (c < best) (best = c), (from = first + left * w + right);
+            if (c < best) (best = c), (from = first + left * rights + right);
           }
         }
-        const state = id(withA, a, none);
+        const state = id(withA, a, noRight);
         if (best + aCost < cost[state]!) {
           cost[state] = best + aCost;
           parent[state] = from;
@@ -187,16 +153,16 @@ function searchTwoColumns(tiles: readonly Tile[]): Tile[] {
   }
   let best = -1;
   for (let left = 0; left < n; left++) {
-    for (let right = 0; right <= n; right++) {
+    for (let right = 0; right < rights; right++) {
       const state = id(full, left, right);
       if (cost[state]! < (best < 0 ? Infinity : cost[best]!)) best = state;
     }
   }
   const rows: Tile[][] = [];
   for (let state = best; state !== start; state = parent[state]!) {
-    const right = state % w;
-    const left = Math.floor(state / w) % w;
-    rows.push(right === none ? [tiles[left]!] : [tiles[left]!, tiles[right]!]);
+    const right = state % rights;
+    const left = Math.floor(state / rights) % w;
+    rows.push(right === noRight ? [tiles[left]!] : [tiles[left]!, tiles[right]!]);
   }
   return rows.reverse().flat();
 }

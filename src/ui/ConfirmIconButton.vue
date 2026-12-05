@@ -1,12 +1,9 @@
 <script setup lang="ts">
-/** An icon button that needs a second press within `timeout` ms to confirm. The first press arms it. */
+/** An icon button that needs a second press within 3 seconds to confirm. The first press arms it. */
 import { onUnmounted, ref } from 'vue';
 import IconButton from './IconButton.vue';
 
-const props = withDefaults(defineProps<{ label: string; armedLabel?: string; timeout?: number }>(), {
-  armedLabel: undefined,
-  timeout: 3000,
-});
+defineProps<{ label: string; armedLabel?: string }>();
 const emit = defineEmits<{ confirm: [] }>();
 
 const armed = ref(false);
@@ -24,7 +21,7 @@ function press(): void {
     return;
   }
   armed.value = true;
-  timer = setTimeout(disarm, props.timeout);
+  timer = setTimeout(disarm, 3000);
 }
 
 onUnmounted(() => clearTimeout(timer));

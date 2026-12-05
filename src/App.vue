@@ -155,10 +155,10 @@ const tier = computed<TierId | null>({
 }
 /* Below 360 px the four tier buttons share one row instead of wrapping to three and one. */
 @media (max-width: 359px) {
-  .pipedoku :deep(.segment) {
-    flex-basis: 0;
-    padding-inline: 2px;
-    font-size: 0.9em;
+  .pipedoku {
+    --segment-basis: 0;
+    --segment-padding: 2px;
+    --segment-font-size: 0.9em;
   }
 }
 /* The shared label is the puzzle's ID: tier and date. */

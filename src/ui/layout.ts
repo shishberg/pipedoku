@@ -6,7 +6,7 @@ import { inject, onScopeDispose, provide, readonly, ref, type InjectionKey, type
  * by the viewport's height and by its width less the header and hotbar columns; above it, by the height less the
  * header and hotbar rows, which is already near full size once the viewport is more than 900px tall. The only copy of this query.
  */
-export const SIDE_HEADER =
+const SIDE_HEADER =
   '(orientation: landscape) and (max-height: 520px), (min-aspect-ratio: 3/2) and (min-width: 900px) and (max-height: 900px)';
 
 export type Layout = 'row' | 'column';
@@ -14,7 +14,7 @@ export type Layout = 'row' | 'column';
 const LAYOUT: InjectionKey<Readonly<Ref<Layout>>> = Symbol('layout');
 
 /** Tracks whether the header goes beside the content: `row` when it does, otherwise `column`. */
-export function useLayout(): Readonly<Ref<Layout>> {
+function useLayout(): Readonly<Ref<Layout>> {
   const query = typeof matchMedia === 'function' ? matchMedia(SIDE_HEADER) : null;
   const layout = ref<Layout>(query?.matches ? 'row' : 'column');
   if (query) {

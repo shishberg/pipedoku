@@ -93,7 +93,7 @@ const V2_LOCK: [string, TierId, string, string, string, string | null][] = [
 ];
 
 describe('v2 output is locked', () => {
-  // Calls v2 directly: later dates in the table now use a later version through `generateDaily`.
+  // Calls v2 directly: `generateDaily` uses a later version for later dates in the table.
   it.each(V2_LOCK)('%s %s', (date, tier, tiles, givens, solution, pattern) => {
     const { puzzle: p, pattern: used } = generate(VERSIONS[1]!, tier, dailySeed(date, tier));
     expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);

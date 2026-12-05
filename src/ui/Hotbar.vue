@@ -1,11 +1,11 @@
-<script setup lang="ts" generic="T">
+<script setup lang="ts" generic="T extends string | number">
 /**
  * A row of square slots. Slots share the width evenly, so up to ten fit one row from 320px up.
  * Pointer and touch handling belongs to the host: the slots report presses and activations.
  * The host sets `--hotbar-width` and `--hotbar-gap` (the gap between slots, which is also the padding) on any ancestor, and can set `--hotbar-columns` and `--slot-max` to resize it.
- * Slots are keyed by their item, so a reorder moves the buttons (and keyboard focus) with their items. Items should be distinct
- * strings, numbers or symbols; any other items, and repeats, are keyed by position instead.
+ * Slots are keyed by their item, so a reorder moves the buttons (and keyboard focus) with their items. Items must be distinct.
  * `--slot-min` (default 0) is the smallest slot size: the hotbar never gets narrower than its columns of that size.
+ * `--slot-hover` is the background of a hovered slot.
  */
 const props = defineProps<{
   items: readonly T[];
@@ -21,8 +21,6 @@ const emit = defineEmits<{
   activate: [index: number];
 }>();
 
-const keyOf = (item: T, index: number): string | number | symbol => (typeof item === 'object' || typeof item === 'function' || typeof item === 'boolean' || typeof item === 'undefined' || props.items.indexOf(item) !== index ? `#${index}` : (item as string | number | symbol));
-
 defineSlots<{ item(props: { item: T; index: number; selected: boolean }): unknown }>();
 </script>
 
@@ -30,7 +28,7 @@ defineSlots<{ item(props: { item: T; index: number; selected: boolean }): unknow
   <div class="hotbar" role="toolbar" :aria-label="label" :style="{ '--slots': props.items.length }">
     <button
       v-for="(item, index) in items"
-      :key="keyOf(item, index)"
+      :key="item"
       type="button"
       class="slot"
       :class="{ selected: index === selected }"
@@ -99,7 +97,7 @@ defineSlots<{ item(props: { item: T; index: number; selected: boolean }): unknow
 
 @media (hover: hover) {
   .slot:hover {
-    background: var(--cell-done-bg);
+    background: var(--slot-hover, var(--surface-2));
   }
 }
 

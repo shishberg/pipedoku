@@ -44,8 +44,10 @@ withDefaults(defineProps<{ selected?: boolean; icon?: boolean }>(), {
 
 .chunky.icon {
   padding: 0;
-  width: var(--tap);
-  height: var(--tap);
+  width: var(--icon-size, var(--tap));
+  height: var(--icon-size, var(--tap));
+  min-width: 0;
+  min-height: 0;
 }
 
 .chunky:hover {

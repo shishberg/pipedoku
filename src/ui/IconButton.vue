@@ -10,10 +10,11 @@ defineProps<{ label: string }>();
   </ChunkyButton>
 </template>
 
-<style>
-.icon-button svg {
-  width: 24px;
-  height: 24px;
+<style scoped>
+/* `--icon-size` (the button's size) and `--icon-glyph` (the drawing's size) can be set on any ancestor. */
+.icon-button :deep(svg) {
+  width: var(--icon-glyph, 24px);
+  height: var(--icon-glyph, 24px);
   flex: none;
   fill: none;
   stroke: currentColor;

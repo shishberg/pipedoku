@@ -91,23 +91,16 @@ const layout = provideLayout();
 /*
  * Five icon buttons and the title share one row. Below 520 px the buttons and the title shrink with the viewport,
  * and below 360 px the page and bar padding shrink too, so everything fits at 320 px. These rules come after the
- * short-portrait rule above because they set the bar's padding as well.
+ * short-portrait rule above because they set the bar's padding as well. `--icon-size` and `--icon-glyph` are
+ * read by the icon buttons in `.actions`.
  */
 @media (max-width: 519px) {
-  .shell {
-    --icon-size: clamp(32px, 9.2vw, var(--tap));
-  }
   .title {
     font-size: clamp(1.35rem, 6.6vw, 2.5rem);
   }
   .actions {
+    --icon-size: clamp(32px, 9.2vw, var(--tap));
     gap: var(--space-1);
-  }
-  .actions :deep(.icon-button.chunky) {
-    width: var(--icon-size);
-    height: var(--icon-size);
-    min-width: 0;
-    min-height: 0;
   }
 }
 
@@ -120,21 +113,19 @@ const layout = provideLayout();
     padding-inline: var(--space-2);
   }
   .actions {
+    --icon-glyph: 22px;
     gap: 2px;
-  }
-  .actions :deep(.icon-button svg) {
-    width: 22px;
-    height: 22px;
   }
 }
 
 /*
  * The header becomes a column beside the content (see SIDE_HEADER). `--side-header-width` is the one place the
  * column's width is set. An app can cap the shell with `--shell-side-max` so the header, board and hotbar sit
- * together, centred, on a wide viewport.
+ * together, centred, on a wide viewport. The column is narrow, so its segmented buttons go two to a row.
  */
 .shell[data-layout='row'] {
   --side-header-width: clamp(13rem, 32vw, 20rem);
+  --segment-basis: calc(50% - var(--space-2));
   flex-direction: row;
   align-items: flex-start;
   max-width: var(--shell-side-max, none);
@@ -149,19 +140,12 @@ const layout = provideLayout();
 /* The column is at most 20 rem wide, too narrow for the title and five icon buttons on one line: the title gets its own row. */
 .shell[data-layout='row'] .title {
   grid-column: 1 / -1;
-}
-.shell[data-layout='row'] .actions {
-  gap: 3px;
+  font-size: 1.75rem;
 }
 /* Five buttons and four 3 px gaps fill the bar's width less its border and padding (30 px), with 2 px to spare, up to 38 px each. */
-.shell[data-layout='row'] .actions :deep(.icon-button.chunky) {
-  width: clamp(30px, calc((var(--side-header-width) - 44px) / 5), 38px);
-  height: clamp(30px, calc((var(--side-header-width) - 44px) / 5), 38px);
-  min-width: 0;
-  min-height: 0;
-}
-.shell[data-layout='row'] .title {
-  font-size: 1.75rem;
+.shell[data-layout='row'] .actions {
+  --icon-size: clamp(30px, calc((var(--side-header-width) - 44px) / 5), 38px);
+  gap: 3px;
 }
 .shell[data-layout='row'] .main {
   align-self: stretch;

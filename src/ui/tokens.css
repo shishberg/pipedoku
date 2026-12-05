@@ -11,7 +11,6 @@
   --surface-2: light-dark(#ffe7b8, #2e2770);
   --ink: light-dark(#2a2150, #0e0a2b);
   --text: light-dark(#2a2150, #fff4dc);
-  --text-muted: light-dark(#6d6490, #b9b0e6);
 
   --accent: light-dark(#ffc42e, #ffcf3f);
   --accent-ink: light-dark(#2a2150, #1c1445);
@@ -22,20 +21,6 @@
   --pipe-violet: light-dark(#9a68ff, #b08cff);
   --danger: light-dark(#ff3b4e, #ff5566);
   --ok: light-dark(#14c9a9, #2fe0bf);
-
-  /* The board is a blueprint: pencil marks on navy. A finished cell turns to paper. */
-  --cell-bg: light-dark(#1d3f86, #16306b);
-  --cell-done-bg: light-dark(#fffaf0, #3a3187);
-  --cell-given-bg: light-dark(#c3cbdb, #5a5f90);
-  --bolt: light-dark(#eef1f8, #d3daee);
-  --cell-grid: rgb(255 255 255 / 40%);
-  --cell-line: light-dark(#ecd9b0, #4b41a3);
-  --strip-bg: light-dark(#152f68, #0f2250);
-  --pencil: #ffffff;
-  --pipe-shine: #ffffff;
-  --pipe-ghost: #cfe0ff;
-  --water: light-dark(#4fcfff, #8fe6ff);
-  --water-core: #ffffff;
 
   --border-width: 3px;
   --radius-s: 10px;
@@ -52,7 +37,6 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
-  --space-6: 32px;
 
   --tap: 44px;
 }

@@ -41,9 +41,4 @@ describe('Hotbar', () => {
     await w.setProps({ items: ['a', 'b', 'c'] });
     expect(w.findAll('[data-slot]')[0]!.element).toBe(a);
   });
-
-  it('still renders repeated items', () => {
-    const w = mount(Hotbar, { props: { items: ['a', 'a'], selected: null, label: 'Tiles' }, slots: { item: '<template #item="{ item }"><i>{{ item }}</i></template>' } });
-    expect(w.findAll('[data-slot]')).toHaveLength(2);
-  });
 });

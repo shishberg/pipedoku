@@ -1,50 +1,38 @@
 <script setup lang="ts">
 /**
- * A chunky confetti burst. It fills its positioned parent and plays each time `burst` changes to a new non-zero value.
+ * A chunky confetti burst from the centre of its positioned parent, which it fills. It plays each time `burst` changes to a new non-zero value.
  * Pieces are laid out from their index, so a burst is the same every time. Reduced motion shows nothing.
  */
-import { computed } from 'vue';
+defineProps<{ burst: number }>();
 
-const props = withDefaults(
-  defineProps<{
-    burst: number;
-    count?: number;
-    /** Where the burst starts, as CSS lengths inside the parent. */
-    x?: string;
-    y?: string;
-    /** How far the pieces fly, in px. */
-    spread?: number;
-  }>(),
-  { count: 40, x: '50%', y: '50%', spread: 150 },
-);
-
+const COUNT = 40;
+/** How far the pieces fly, in px. */
+const SPREAD = 150;
 const COLOURS = ['var(--pipe-coral)', 'var(--pipe-teal)', 'var(--pipe-blue)', 'var(--pipe-violet)', 'var(--accent)'];
 const GOLDEN = 0.618034;
 const frac = (n: number): number => n - Math.floor(n);
 
-const pieces = computed(() =>
-  Array.from({ length: props.count }, (_, i) => {
-    const angle = (i / props.count) * Math.PI * 2 + frac(i * GOLDEN) * 0.6;
-    const reach = props.spread * (0.45 + 0.55 * frac(i * 0.7548));
-    const size = 9 + Math.round(frac(i * 0.5698) * 8);
-    return {
-      key: i,
-      style: {
-        '--dx': `${Math.round(Math.cos(angle) * reach)}px`,
-        '--dy': `${Math.round(Math.sin(angle) * reach * 0.8 - props.spread * 0.15)}px`,
-        '--turn': `${Math.round((frac(i * 0.3247) - 0.5) * 900)}deg`,
-        '--delay': `${Math.round(frac(i * 0.4142) * 120)}ms`,
-        '--size': `${size}px`,
-        '--colour': COLOURS[i % COLOURS.length],
-        '--radius': i % 3 === 0 ? '50%' : '3px',
-      },
-    };
-  }),
-);
+const pieces = Array.from({ length: COUNT }, (_, i) => {
+  const angle = (i / COUNT) * Math.PI * 2 + frac(i * GOLDEN) * 0.6;
+  const reach = SPREAD * (0.45 + 0.55 * frac(i * 0.7548));
+  const size = 9 + Math.round(frac(i * 0.5698) * 8);
+  return {
+    key: i,
+    style: {
+      '--dx': `${Math.round(Math.cos(angle) * reach)}px`,
+      '--dy': `${Math.round(Math.sin(angle) * reach * 0.8 - SPREAD * 0.15)}px`,
+      '--turn': `${Math.round((frac(i * 0.3247) - 0.5) * 900)}deg`,
+      '--delay': `${Math.round(frac(i * 0.4142) * 120)}ms`,
+      '--size': `${size}px`,
+      '--colour': COLOURS[i % COLOURS.length],
+      '--radius': i % 3 === 0 ? '50%' : '3px',
+    },
+  };
+});
 </script>
 
 <template>
-  <div class="confetti" aria-hidden="true" :style="{ '--x': x, '--y': y }">
+  <div class="confetti" aria-hidden="true">
     <template v-if="burst !== 0">
       <span v-for="p in pieces" :key="`${burst}:${p.key}`" class="piece" data-piece :style="p.style" />
     </template>
@@ -62,8 +50,8 @@ const pieces = computed(() =>
 
 .piece {
   position: absolute;
-  left: var(--x);
-  top: var(--y);
+  left: 50%;
+  top: 50%;
   width: var(--size);
   height: var(--size);
   margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);

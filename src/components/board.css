@@ -1,0 +1,15 @@
+:root {
+  /* The board is a blueprint: pencil marks on navy. A finished cell turns to paper. */
+  --cell-bg: light-dark(#1d3f86, #16306b);
+  --cell-done-bg: light-dark(#fffaf0, #3a3187);
+  --cell-given-bg: light-dark(#c3cbdb, #5a5f90);
+  --bolt: light-dark(#eef1f8, #d3daee);
+  --cell-grid: rgb(255 255 255 / 40%);
+  --cell-line: light-dark(#ecd9b0, #4b41a3);
+  --strip-bg: light-dark(#152f68, #0f2250);
+  --pencil: #ffffff;
+  --pipe-shine: #ffffff;
+  --pipe-ghost: #cfe0ff;
+  --water: light-dark(#4fcfff, #8fe6ff);
+  --water-core: #ffffff;
+}

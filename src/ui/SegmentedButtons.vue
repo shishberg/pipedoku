@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T extends string">
 import ChunkyButton from './ChunkyButton.vue';
 
-export interface SegmentOption<V extends string> {
+interface SegmentOption<V extends string> {
   value: V;
   label: string;
 }
@@ -16,10 +16,6 @@ defineProps<{
 }>();
 
 defineEmits<{ 'update:modelValue': [value: T] }>();
-
-defineSlots<{
-  option?(props: { option: SegmentOption<T>; selected: boolean }): unknown;
-}>();
 </script>
 
 <template>
@@ -32,9 +28,7 @@ defineSlots<{
       :selected="option.value === modelValue"
       @click="$emit('update:modelValue', option.value)"
     >
-      <slot name="option" :option="option" :selected="option.value === modelValue">
-        {{ option.label }}
-      </slot>
+      {{ option.label }}
       <span v-if="checked?.includes(option.value)" class="badge" data-badge role="img" aria-label="Done">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.5 4.5 8.5-9.5" /></svg>
       </span>
@@ -49,15 +43,12 @@ defineSlots<{
   gap: var(--space-2);
 }
 
-.segment {
+/* `--segment-basis`, `--segment-padding` and `--segment-font-size` can be set on any ancestor. */
+.segments > .segment {
   position: relative;
-  flex: 1 1 4.25rem;
-  padding-inline: var(--space-2);
-}
-
-/* In the shell's row layout the header column is narrow: two buttons a row. */
-[data-layout='row'] .segment {
-  flex-basis: calc(50% - var(--space-2));
+  flex: 1 1 var(--segment-basis, 4.25rem);
+  padding-inline: var(--segment-padding, var(--space-2));
+  font-size: var(--segment-font-size, 1em);
 }
 
 .badge {
