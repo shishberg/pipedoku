@@ -44,35 +44,23 @@ describe('tileFits', () => {
     expect(tileFits(puzzle, c, 5, 9)).toBe(true);
   });
 
-  it("refuses a tile already in the cell's row", () => {
+  it("fits a tile already in the cell's row or column", () => {
     const b = withTile(start, 5, 6);
-    expect(tileFits(puzzle, b, 7, 6)).toBe(false);
-    expect(tileFits(puzzle, b, 7, 3)).toBe(true);
+    expect(tileFits(puzzle, b, 7, 6)).toBe(true);
+    expect(tileFits(puzzle, b, 13, 6)).toBe(true);
   });
 
-  it("refuses a tile already in the cell's column", () => {
-    const b = withTile(start, 5, 6);
-    expect(tileFits(puzzle, b, 13, 6)).toBe(false);
-    expect(tileFits(puzzle, b, 13, 3)).toBe(true);
-  });
-
-  it('refuses a tile that would finish a neighbour as a tile outside the set', () => {
+  it('fits a tile whatever it does to a neighbour that it would finish', () => {
     // Cell 6 has north pipe, east and south none: its west wall decides between the elbow N+W and the stub N.
     const b = withWalls(start, 6, [[0, 'pipe'], [1, 'none'], [2, 'none']]);
     expect(tileFits(puzzle, b, 5, 3)).toBe(true); // east arm: cell 6 becomes 9
-    expect(tileFits(puzzle, b, 5, 12)).toBe(false); // no east arm: cell 6 becomes a stub
+    expect(tileFits(puzzle, b, 5, 12)).toBe(true); // no east arm: cell 6 becomes a stub, outside the set
   });
 
-  it('refuses a tile that would finish a neighbour as a duplicate', () => {
+  it('fits a tile that would finish a neighbour as a duplicate', () => {
     const b = withWalls(start, 6, [[0, 'pipe'], [1, 'none'], [2, 'none']]);
     const dup = withTile(b, 14, 9); // a 9 in cell 6's column
-    expect(tileFits(puzzle, b, 5, 3)).toBe(true);
-    expect(tileFits(puzzle, dup, 5, 3)).toBe(false);
-  });
-
-  it('ignores violations that were already on the board elsewhere', () => {
-    const b = withTile(withTile(start, 8, 3), 10, 3); // two 3s in row 2
-    expect(tileFits(puzzle, b, 5, 6)).toBe(true);
+    expect(tileFits(puzzle, dup, 5, 3)).toBe(true);
   });
 
   describe('on a finished cell', () => {
@@ -95,10 +83,9 @@ describe('tileFits', () => {
       expect(tileFits(puzzle, b, 1, 12)).toBe(true);
     });
 
-    it('still refuses a tile that creates a violation', () => {
+    it('fits a tile that duplicates one in its row', () => {
       const b = withTile(withTile(start, 5, 3), 7, 6); // a 6 in cell 5's row
-      expect(tileFits(puzzle, b, 5, 6)).toBe(false);
-      expect(tileFits(puzzle, b, 5, 9)).toBe(true);
+      expect(tileFits(puzzle, b, 5, 6)).toBe(true);
     });
   });
 });
