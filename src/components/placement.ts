@@ -4,7 +4,7 @@ import type { Game } from '../game/game';
 import type { Tile } from '../engine/tiles';
 import { hotbarOrder, type HotbarShape } from '../engine/hotbarOrder';
 import { pipeMask } from '../engine/board';
-import { useHotbarColumns } from './hotbarColumns';
+import { useHotbarGeometry } from './hotbarGeometry';
 import { trackGesture } from './pointerGesture';
 
 /** How far above a touch the dragged tile is drawn and aimed from, so a finger does not hide it. */
@@ -43,10 +43,10 @@ const hotbarShape = (layout: Layout, columns: number): HotbarShape => (layout !=
  * `board` is the element that holds the game's board, which a drag measures a cell from.
  */
 export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>, board: Readonly<Ref<Element | null>>) {
-  /** Columns of the hotbar: 1 under the board, and in the side layout 1 or, when the window is too short for that, 2. */
-  const columns = useHotbarColumns(layout, computed(() => game.puzzle.tiles.length));
+  /** The hotbar's columns (1 under the board, and in the side layout 1 or, when the window is too short for that, 2) and the custom properties that size it. */
+  const hotbar = useHotbarGeometry(layout, computed(() => game.puzzle.tiles.length));
   /** The hotbar's tiles in the order on screen: neighbouring slots connect across the walls of its shape, and colours stay grouped. Keys 1 to 9 and 0 pick from this order. */
-  const tiles = computed(() => hotbarOrder(game.puzzle.tiles, hotbarShape(layout.value, columns.value)));
+  const tiles = computed(() => hotbarOrder(game.puzzle.tiles, hotbarShape(layout.value, hotbar.value.columns)));
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
   /** The hotbar tile being dragged, and the cell it is over. */
@@ -104,7 +104,7 @@ export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>, board: R
 
   return {
     tiles,
-    columns,
+    hotbar,
     selected,
     placing,
     preview,

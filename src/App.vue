@@ -148,10 +148,9 @@ const tier = computed<TierId | null>({
 /* In the side-header layout the shell is as wide as its header, a full-size board and the hotbar, so they sit together. */
 .pipedoku {
   --board-max: 640px;
-  --board-shadow: 6px;
   --hotbar-room: 110px;
   --shell-side-max: calc(
-    2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--board-shadow) + var(--hotbar-room) + 2 * var(--space-5)
+    2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--shadow-x) + var(--hotbar-room) + 2 * var(--space-5)
   );
 }
 /* Below 360 px the four tier buttons share one row instead of wrapping to three and one. */

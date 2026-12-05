@@ -7,16 +7,21 @@ const fakeViewport = (w: number, h: number): void => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { value: h, configurable: true });
 };
 
+const wrappers: ReturnType<typeof mount>[] = [];
 afterEach(() => {
+  wrappers.splice(0).forEach((w) => w.unmount());
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
   Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
 });
 
+const TOKENS = '--board-max: 640px; --shadow-x: 6px; --shadow-y: 8px';
+
 describe('Stage', () => {
   it('sizes the board to the room and keeps that size through a re-render', async () => {
     fakeViewport(400, 700);
-    const wrapper = mount(Stage, { slots: { board: '<div />' } });
+    const wrapper = mount(Stage, { attachTo: document.body, attrs: { style: TOKENS }, slots: { board: '<div />' } });
+    wrappers.push(wrapper);
     const stage = wrapper.element as HTMLElement;
     expect(stage.style.getPropertyValue('--board')).toBe('394px');
     (wrapper.vm as unknown as { $forceUpdate(): void }).$forceUpdate();
@@ -26,10 +31,8 @@ describe('Stage', () => {
 
   describe('in the row layout', () => {
     const observed: (() => void)[] = [];
-    const wrappers: ReturnType<typeof mount>[] = [];
     afterEach(() => {
       observed.length = 0;
-      wrappers.splice(0).forEach((w) => w.unmount());
     });
     // The hotbar's resolved minimum width is 100px; the board must leave at least that.
     const mountRow = (w: number, h: number, hotbarMin = '100px') => {
@@ -37,11 +40,15 @@ describe('Stage', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
       vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { observed.push(cb); } observe() {} disconnect() {} });
       // Computed styles resolve only for elements in the document.
-      const wrapper = mount(Stage, { attachTo: document.body, slots: { board: '<div />', below: `<div style="min-width: ${hotbarMin}" />` } });
+      const wrapper = mount(Stage, { attachTo: document.body, attrs: { style: TOKENS }, slots: { board: '<div />', below: `<div style="min-width: ${hotbarMin}" />` } });
       wrappers.push(wrapper);
       return wrapper;
     };
     const board = (wrapper: ReturnType<typeof mountRow>): string => (wrapper.element as HTMLElement).style.getPropertyValue('--board');
+
+    it('is no larger than --board-max', () => {
+      expect(board(mountRow(1900, 1000))).toBe('640px');
+    });
 
     it('leaves the hotbar its minimum width', () => {
       // Width-bound: 700 - 100 (hotbar minimum) - 6 - 6 (shadows) = 588.

@@ -59,7 +59,7 @@ The generator draws the day's tile set from the seeded rng, then the solution. W
 
 The only text is the title, the tier labels, the share menu's two item labels and the shared origin label. Each tile class has its own colour (empty and cross share violet), water is cyan and violations are red. Light and dark themes follow the system, with a remembered toggle. It must work on mobile (375 px wide and up, touch).
 
-- **Layout:** the top bar sits above the board, or in a left column on landscape phones and wide laptop viewports. The hotbar is a row under the board, or beside it in the side layout one column, or two when a single column would make the slots smaller than 40px (`components/hotbarColumns.ts`, decided in JS from the window height). Layout CSS is in `PlayArea` and `Stage`.
+- **Layout:** the top bar sits above the board, or in a left column on landscape phones and wide laptop viewports. The hotbar is a row under the board, or beside it in the side layout one column, or two when a single column would make the slots smaller than 40px (`components/hotbarGeometry.ts`, decided in JS from the window height; the same file sets the gap and slot sizes as custom properties). Layout CSS is in `PlayArea` and `Stage`.
 - **Top bar:** title, four tier buttons (a check shows when that tier's puzzle is solved), undo, redo, reset, share, theme. Reset needs a second tap within 3 s (the icon turns red) and returns the board to the givens.
 - **Undo and redo:** one step per edit, per game, in memory only. Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z or Ctrl+Y. A solved board is locked until reset.
 - **Share link:** a menu with "Puzzle" (givens only) and "Current board" (givens and walls) that copies the link, or shows it in a field if the clipboard fails.

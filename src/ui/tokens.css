@@ -43,7 +43,9 @@
   --radius-l: 24px;
   --shadow-offset: 4px;
   --shadow: 0 var(--shadow-offset) 0 0 var(--ink);
-  --shadow-big: 6px 8px 0 0 var(--ink);
+  --shadow-x: 6px;
+  --shadow-y: 8px;
+  --shadow-big: var(--shadow-x) var(--shadow-y) 0 0 var(--ink);
 
   --space-1: 4px;
   --space-2: 8px;

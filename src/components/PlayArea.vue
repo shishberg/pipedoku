@@ -17,8 +17,7 @@ const props = defineProps<{ game: Game }>();
 const emit = defineEmits<{ solved: []; celebrate: [] }>();
 const layout = injectLayout();
 const boardEl = ref<HTMLElement | null>(null);
-const side = computed(() => layout.value === 'row');
-const { tiles, columns, selected, placing, preview, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, layout, boardEl);
+const { tiles, hotbar, selected, placing, preview, toggle, deselect, pressSlot, pressCell } = usePlacement(props.game, layout, boardEl);
 const { win, burst } = useWin(props.game, { onSolved: () => emit('solved'), onCelebrate: () => emit('celebrate') });
 
 const onKey = (e: KeyboardEvent): void => {
@@ -29,7 +28,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 </script>
 
 <template>
-  <Stage :style="{ '--hotbar-rows': Math.ceil(tiles.length / columns), '--hotbar-columns': side ? columns : undefined }">
+  <Stage :style="hotbar.vars">
     <template #board>
       <div ref="boardEl" class="board">
         <BoardView :game="game" :tiles="tiles" :placing="placing" :win="win" @press="pressCell" />
@@ -64,7 +63,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey));
 <style scoped>
 .board {
   position: relative;
-  width: var(--board, min(100%, 560px));
+  width: var(--board);
   flex: none;
 }
 .preview {

@@ -62,6 +62,7 @@ export function usePopupMenu(options: PopupMenuOptions) {
 
   /** Hidden at the anchor until measured, because a hidden element cannot take focus yet. */
   const style = computed((): Record<string, string> => {
+    if (!open.value) return {};
     if (pos.value !== null) return { left: `${pos.value.left}px`, top: `${pos.value.top}px` };
     const anchor = options.anchor()?.getBoundingClientRect();
     return { left: `${anchor?.left ?? 0}px`, top: `${anchor?.bottom ?? 0}px`, visibility: 'hidden' };

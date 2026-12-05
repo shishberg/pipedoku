@@ -2,7 +2,7 @@
 /**
  * A row of square slots. Slots share the width evenly, so up to ten fit one row from 320px up.
  * Pointer and touch handling belongs to the host: the slots report presses and activations.
- * The host can set `--hotbar-width`, `--hotbar-columns`, `--hotbar-gap` (the gap between slots, which is also the padding) and `--slot-max` on any ancestor to resize it.
+ * The host sets `--hotbar-width` and `--hotbar-gap` (the gap between slots, which is also the padding) on any ancestor, and can set `--hotbar-columns` and `--slot-max` to resize it.
  * Slots are keyed by their item, so a reorder moves the buttons (and keyboard focus) with their items. Items should be distinct
  * strings, numbers or symbols; any other items, and repeats, are keyed by position instead.
  * `--slot-min` (default 0) is the smallest slot size: the hotbar never gets narrower than its columns of that size.
@@ -47,13 +47,13 @@ defineSlots<{ item(props: { item: T; index: number; selected: boolean }): unknow
 
 <style scoped>
 .hotbar {
-  --gap: var(--hotbar-gap, clamp(2px, 1.2vw, 8px));
+  --gap: var(--hotbar-gap);
   container-type: inline-size;
   display: grid;
   grid-template-columns: repeat(var(--hotbar-columns, var(--slots)), minmax(0, var(--slot-max, 76px)));
   justify-content: center;
   gap: var(--gap);
-  width: var(--hotbar-width, min(100%, 560px));
+  width: var(--hotbar-width);
   min-width: calc(var(--hotbar-columns, var(--slots)) * var(--slot-min, 0px) + (var(--hotbar-columns, var(--slots)) - 1) * var(--gap) + 2 * var(--gap) + 2 * var(--border-width));
   padding: var(--gap);
   background: var(--surface-2);
