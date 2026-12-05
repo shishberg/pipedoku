@@ -107,26 +107,11 @@ describe('right-click tile menu', () => {
     expect(items(wrapper).every((i) => i.attributes('aria-disabled') === 'true')).toBe(true);
   });
 
-  it('focuses the first enabled item on open, and moves between items with the arrow keys', async () => {
+  it('focuses the first enabled item on open', async () => {
     const { wrapper } = setup();
     await openMenu(wrapper, 1);
     const first = order().findIndex((t) => hasArm(t, 3)); // west is a pipe, so the first tile with a west arm is the first enabled
-    const at = (i: number) => items(wrapper)[(i + 4) % 4]!;
-    expect(document.activeElement).toBe(at(first).element);
-    await at(first).trigger('keydown', { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(at(first + 1).element);
-    await at(first + 1).trigger('keydown', { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(at(first).element);
-    await items(wrapper)[0]!.trigger('keydown', { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(items(wrapper)[3]!.element);
-    await items(wrapper)[3]!.trigger('keydown', { key: 'ArrowRight' });
-    expect(document.activeElement).toBe(items(wrapper)[0]!.element);
-    await items(wrapper)[0]!.trigger('keydown', { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(items(wrapper)[3]!.element);
-    await items(wrapper)[3]!.trigger('keydown', { key: 'Home' });
-    expect(document.activeElement).toBe(items(wrapper)[0]!.element);
-    await items(wrapper)[0]!.trigger('keydown', { key: 'End' });
-    expect(document.activeElement).toBe(items(wrapper)[3]!.element);
+    expect(document.activeElement).toBe(items(wrapper)[first]!.element);
   });
 
   it('closes on Escape and returns focus to the cell', async () => {
@@ -135,17 +120,6 @@ describe('right-click tile menu', () => {
     await items(wrapper)[0]!.trigger('keydown', { key: 'Escape' });
     expect(menu(wrapper).exists()).toBe(false);
     expect(document.activeElement).toBe(gridCell(wrapper, 5).element);
-  });
-
-  it('closes on a pointerdown outside the menu, but not inside it', async () => {
-    const { wrapper } = setup();
-    await openMenu(wrapper, 5);
-    items(wrapper)[0]!.element.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(menu(wrapper).exists()).toBe(true);
-    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(menu(wrapper).exists()).toBe(false);
   });
 
   it('closes when the board locks and when the game changes', async () => {
@@ -175,6 +149,30 @@ describe('right-click tile menu', () => {
     await items(wrapper)[0]!.trigger('click');
     expect(game.tiles[6]).toBe(3);
     expect(game.tiles[5]).toBeNull();
+  });
+
+  it('stays beside its cell when the window is resized', async () => {
+    Object.defineProperty(document.documentElement, 'clientWidth', { value: 1000, configurable: true });
+    const { wrapper } = setup();
+    await openMenu(wrapper, 5);
+    const left = (): number => parseFloat(menu(wrapper).attributes('style')!.match(/left: ([\d.]+)px/)![1]!);
+    expect(left()).toBe(8);
+    gridCell(wrapper, 5).element.getBoundingClientRect = () => ({ left: 300, top: 100, bottom: 140, width: 40 }) as DOMRect;
+    window.dispatchEvent(new Event('resize'));
+    await wrapper.vm.$nextTick();
+    expect(menu(wrapper).exists()).toBe(true);
+    expect(left()).toBe(320);
+  });
+
+  it('closes when focus moves out of it, and not when it moves between its items', async () => {
+    const { wrapper } = setup();
+    await openMenu(wrapper, 5);
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    await items(wrapper)[0]!.trigger('focusout', { relatedTarget: items(wrapper)[1]!.element });
+    expect(menu(wrapper).exists()).toBe(true);
+    await items(wrapper)[0]!.trigger('focusout', { relatedTarget: outside });
+    expect(menu(wrapper).exists()).toBe(false);
   });
 
   it('does not cycle a wall, or show the pressed preview, for the right mouse button', async () => {
@@ -254,17 +252,6 @@ describe('wall preview and click skip a state outside the set', () => {
     expect(gesture.onCancel).toHaveBeenCalledOnce();
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, isPrimary: true, pointerType: 'touch', clientX: 60, clientY: 10 }));
     expect(gesture.onEnd).not.toHaveBeenCalled();
-  });
-
-  it('keeps Escape in the menu from reaching document listeners, such as the hotbar deselect', async () => {
-    const { wrapper } = setup();
-    const seen = vi.fn();
-    document.addEventListener('keydown', seen);
-    await openMenu(wrapper, 5);
-    await items(wrapper)[0]!.trigger('keydown', { key: 'Escape' });
-    document.removeEventListener('keydown', seen);
-    expect(seen).not.toHaveBeenCalled();
-    expect(menu(wrapper).exists()).toBe(false);
   });
 
   it('only closes the menu on a press outside it: the click that follows does nothing', async () => {

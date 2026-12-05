@@ -67,6 +67,6 @@ for (const [name, ruleCount] of Object.entries(RULESETS)) {
   }
   counts.sort((a, b) => a - b);
   times.sort((a, b) => a - b);
-  gen[name] = `${counts[0]}/${counts[counts.length >> 1]}/${counts.at(-1)} ${Math.round(times.at(-1)!)}ms`;
+  gen[name] = counts.length === 0 ? 'no sample solves' : `${counts[0]}/${counts[counts.length >> 1]}/${counts.at(-1)} ${Math.round(times.at(-1)!)}ms`;
 }
 console.log(JSON.stringify({ size, classes: classArg, solutions: count >= 5000 ? '>=5000' : count, distinctOfSamples: `${distinct.size}/${SAMPLES}`, givens: gen, ms: Math.round(performance.now() - t0) }));

@@ -54,7 +54,7 @@ for (const [name, spec] of Object.entries(CANDIDATES)) {
   for (let day = 0; day < DAYS; day++) {
     const date = new Date(START + day * 86_400_000).toISOString().slice(0, 10);
     const tier = name in TIERS ? (name as TierId) : 'easy';
-    const p = generate(V1, tier, dailySeed(date, tier), spec).puzzle;
+    const p = generate(V1, tier, name in TIERS ? dailySeed(date, tier) : `pipedoku:v1:${date}:candidate-${name}`, spec).puzzle;
     const openCells = p.givens.filter((g) => g === null).length;
     const basicSolved = grade(p, BASIC).tiles.filter((t, i) => t !== null && p.givens[i] === null).length;
     const used = grade(p, spec.rules).rulesUsed;

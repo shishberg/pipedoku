@@ -1,0 +1,29 @@
+/* The look of a menu popup and its items, shared by the tile menu and the share menu. Layout inside the popup is each menu's own. */
+.popup {
+  position: fixed;
+  z-index: 20;
+  padding: 8px;
+  max-width: calc(100vw - 16px);
+  background: var(--surface-2);
+  border: var(--border-width) solid var(--ink);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-big);
+}
+.popup-item {
+  appearance: none;
+  background: var(--surface);
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 0 3px 0 0 var(--ink);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .popup-item:not([aria-disabled="true"]):hover {
+    background: var(--cell-done-bg);
+  }
+}
+.popup-item:focus-visible {
+  outline: var(--border-width) solid var(--pipe-blue);
+  outline-offset: 2px;
+}

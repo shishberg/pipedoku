@@ -1,9 +1,8 @@
 <script setup lang="ts">
 /** The share link button and its menu: copy the link to the starting puzzle, or to the board as it is now. */
 import { IconButton } from '../ui/index.ts';
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { placePopup } from './popup';
-import { swallowNextClick } from './pointerGesture';
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { usePopupMenu } from './popup';
 
 export type ShareKind = 'start' | 'current';
 
@@ -22,54 +21,24 @@ const COPIED_MS = 2000;
 
 const root = ref<HTMLElement | null>(null);
 const button = ref<{ $el: HTMLElement } | null>(null);
-const popupEl = ref<HTMLElement | null>(null);
 const fieldEl = ref<HTMLInputElement | null>(null);
-const open = ref(false);
 const copied = ref(false);
 /** The link to copy by hand, set when the clipboard is not available. */
 const manualUrl = ref<string | null>(null);
-const pos = ref<{ left: number; top: number } | null>(null);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-const buttonEl = (): HTMLElement | null => button.value?.$el ?? null;
-const menuButtons = (): HTMLElement[] => [...(popupEl.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-
-/** Below the button and centred on it, kept inside the viewport. Hidden until measured, because a hidden element cannot take focus yet. */
-function place(): void {
-  const anchor = buttonEl()?.getBoundingClientRect();
-  const el = popupEl.value;
-  if (!anchor || !el) return;
-  const { width, height } = el.getBoundingClientRect();
-  pos.value = placePopup(anchor, { width, height }, { width: document.documentElement.clientWidth, height: window.innerHeight });
-}
-
-const style = (): Record<string, string> => {
-  if (pos.value !== null) return { left: `${pos.value.left}px`, top: `${pos.value.top}px` };
-  const anchor = buttonEl()?.getBoundingClientRect();
-  return { left: `${anchor?.left ?? 0}px`, top: `${anchor?.bottom ?? 0}px`, visibility: 'hidden' };
-};
-
-async function openMenu(): Promise<void> {
-  pos.value = null;
-  manualUrl.value = null;
-  open.value = true;
-  await nextTick();
-  place();
-  await nextTick();
-  menuButtons()[0]?.focus({ preventScroll: true });
-}
-
-function closeMenu(refocus = false): void {
-  open.value = false;
-  manualUrl.value = null;
-  pos.value = null;
-  if (refocus) buttonEl()?.focus({ preventScroll: true });
-}
+const { el: popupEl, open, style, show, close, reflow, onKeydown, onFocusOut } = usePopupMenu({
+  anchor: () => button.value?.$el ?? null,
+  within: () => root.value,
+  // With the link shown, Tab is how the field is reached from the items.
+  closeOnTab: () => manualUrl.value === null,
+  onClose: () => (manualUrl.value = null),
+});
 
 function toggle(): void {
   if (props.disabled) return;
-  if (open.value) closeMenu();
-  else void openMenu();
+  if (open.value) close();
+  else void show();
 }
 
 function showCopied(): void {
@@ -84,92 +53,31 @@ async function choose(kind: ShareKind): Promise<void> {
     url = props.build(kind);
   } catch (e) {
     console.error(e);
-    closeMenu(true);
+    close(true);
     return;
   }
   try {
     if (!navigator.clipboard) throw new Error('no clipboard');
     await navigator.clipboard.writeText(url);
   } catch {
+    if (!open.value) return;
     manualUrl.value = url;
-    await nextTick();
-    place();
-    await nextTick();
+    await reflow();
     fieldEl.value?.focus({ preventScroll: true });
     fieldEl.value?.select();
     return;
   }
-  closeMenu(true);
+  close(true);
   showCopied();
 }
 
-function onKeydown(e: KeyboardEvent): void {
-  const buttons = menuButtons();
-  const at = buttons.indexOf(e.target as HTMLElement);
-  // Only the items navigate. The copy field keeps its own arrow, Home and End keys.
-  if (at < 0 && e.key !== 'Escape' && e.key !== 'Tab') return;
-  const go = (i: number): void => {
-    e.preventDefault();
-    buttons[(i + buttons.length) % buttons.length]?.focus();
-  };
-  switch (e.key) {
-    case 'ArrowDown':
-    case 'ArrowRight':
-      return go(at + 1);
-    case 'ArrowUp':
-    case 'ArrowLeft':
-      return go(at - 1);
-    case 'Home':
-      return go(0);
-    case 'End':
-      return go(buttons.length - 1);
-    case 'Escape':
-      e.preventDefault();
-      e.stopPropagation();
-      return closeMenu(true);
-    case 'Tab':
-      // With the link shown, Tab is how the field is reached from the items.
-      if (manualUrl.value === null) closeMenu(true);
-  }
-}
-
-/** Focus that moves out of the popup (Tab from the copy field, for one) closes it. A null target is a click on something unfocusable, which the press handler covers. */
-function onFocusOut(e: FocusEvent): void {
-  const next = e.relatedTarget as Node | null;
-  if (next !== null && !popupEl.value?.contains(next)) closeMenu();
-}
-
-function onDocPointerDown(e: Event): void {
-  if (root.value?.contains(e.target as Node)) return;
-  closeMenu();
-  // The press only dismisses the menu: the click it leads to must not reach whatever is underneath.
-  if ((e as PointerEvent).button === 0) swallowNextClick();
-}
-const onScroll = (e: Event): void => {
-  if (!popupEl.value?.contains(e.target as Node)) closeMenu();
-};
-
-function listen(): void {
-  document.addEventListener('pointerdown', onDocPointerDown, true);
-  window.addEventListener('resize', place);
-  window.addEventListener('scroll', onScroll, true);
-}
-function stopListening(): void {
-  document.removeEventListener('pointerdown', onDocPointerDown, true);
-  window.removeEventListener('resize', place);
-  window.removeEventListener('scroll', onScroll, true);
-}
-watch(open, (isOpen) => (isOpen ? listen() : stopListening()));
 watch(
   () => props.disabled,
   (off) => {
-    if (off) closeMenu();
+    if (off) close();
   },
 );
-onBeforeUnmount(() => {
-  stopListening();
-  clearTimeout(timer);
-});
+onBeforeUnmount(() => clearTimeout(timer));
 </script>
 
 <template>
@@ -192,9 +100,9 @@ onBeforeUnmount(() => {
       </svg>
     </IconButton>
     <span class="sr" role="status" aria-live="polite">{{ copied ? 'Link copied' : '' }}</span>
-    <div v-if="open" ref="popupEl" class="popup" :style="style()" @keydown="onKeydown" @focusout="onFocusOut" @contextmenu.prevent>
+    <div v-if="open" ref="popupEl" class="popup share-popup" :style="style" @keydown="onKeydown" @focusout="onFocusOut" @contextmenu.prevent>
       <div class="menu" role="menu" aria-label="Share link">
-        <button v-for="item in ITEMS" :key="item.kind" type="button" role="menuitem" class="item" :data-share-item="item.kind" tabindex="-1" @click="choose(item.kind)">
+        <button v-for="item in ITEMS" :key="item.kind" type="button" role="menuitem" class="popup-item item" :data-share-item="item.kind" tabindex="-1" @click="choose(item.kind)">
           <svg v-if="item.kind === 'start'" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="4" y="4" width="7" height="7" rx="1.5" />
             <rect x="13" y="4" width="7" height="7" rx="1.5" />
@@ -229,19 +137,11 @@ onBeforeUnmount(() => {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.popup {
-  position: fixed;
-  z-index: 20;
+.share-popup {
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: max-content;
-  max-width: calc(100vw - 16px);
-  padding: 8px;
-  background: var(--surface-2);
-  border: var(--border-width) solid var(--ink);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-big);
 }
 .menu {
   display: flex;
@@ -249,7 +149,6 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .item {
-  appearance: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -260,12 +159,6 @@ onBeforeUnmount(() => {
   color: var(--text);
   text-align: left;
   white-space: nowrap;
-  background: var(--surface);
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  box-shadow: 0 3px 0 0 var(--ink);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 .item svg {
   width: 20px;
@@ -276,15 +169,6 @@ onBeforeUnmount(() => {
   stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-@media (hover: hover) {
-  .item:hover {
-    background: var(--cell-done-bg);
-  }
-}
-.item:focus-visible {
-  outline: var(--border-width) solid var(--pipe-blue);
-  outline-offset: 2px;
 }
 .manual {
   display: flex;

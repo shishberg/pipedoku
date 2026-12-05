@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
 import { DIRS, opposite, tileLabel, type Dir, type Tile } from '../engine/tiles';
 import { cellArms, finishedTile, initialBoard, neighbourCell, nextWall, wallIndex, type ArmQuad } from '../engine/board';
@@ -12,8 +12,8 @@ import TileArt from './TileArt.vue';
 import type { WinView } from '../game/water';
 import { CELL, cellOrigin } from './placement';
 import { draftBody, draftOutline, wallMark } from './sketch';
-import { placePopup } from './popup';
-import { cancelActiveGestures, swallowNextClick } from './pointerGesture';
+import { usePopupMenu } from './popup';
+import { cancelActiveGestures } from './pointerGesture';
 import { turn } from './turn';
 
 const props = withDefaults(
@@ -124,7 +124,7 @@ const dropTarget = computed(() => {
 /** The two arms that make up the hovered wall: this side of the cell and the neighbour's facing side. A click on the wall changes both. */
 const wallZones = computed(() => {
   const w = hoverWall.value;
-  if (w === null || menu.value !== null || props.game.locked || props.hover !== null || props.armed !== null) return null;
+  if (w === null || menuOpen.value || props.game.locked || props.hover !== null || props.armed !== null) return null;
   const other = neighbourCell(props.game.puzzle, w.cell, w.dir);
   const next = nextWall(props.game.puzzle, props.game.board, w.cell, w.dir);
   return [
@@ -245,117 +245,39 @@ function tap(e: MouseEvent, cell: number, dir: Dir): void {
   if (props.armed === null) props.game.cycleWall(cell, dir);
   else props.game.placeTile(cell, props.armed);
 }
-/** The tile menu: the cell it is for and the cell's on-screen box, which the menu is placed against. */
-const menu = ref<{ cell: number; anchor: DOMRect } | null>(null);
-const menuEl = ref<HTMLElement | null>(null);
-/** Where the menu sits in viewport pixels once it has been measured, so it stays inside the window. */
-const menuPos = ref<{ left: number; top: number } | null>(null);
+/** The cell the tile menu is for. */
+const menuCell = ref<number | null>(null);
+const cellEl = (cell: number | null): HTMLElement | null => root.value?.querySelector<HTMLElement>(`[data-gridcell="${cell}"]`) ?? null;
+/** The menu hangs from its cell, and focus returns there. */
+const { el: menuEl, open: menuOpen, style: menuStyle, show, close: closeMenu, onKeydown: onMenuKeydown, onFocusOut: onMenuFocusOut } = usePopupMenu({
+  anchor: () => cellEl(menuCell.value),
+});
 /** Every tile in hotbar order, and whether it fits the menu's cell. Follows the board, so an undo while the menu is open stays correct. */
 const menuItems = computed(() => {
-  const m = menu.value;
-  if (m === null) return [];
-  const current = finishedTile(props.game.puzzle, props.game.board, m.cell);
-  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, m.cell, tile), current: tile === current }));
-});
-const menuStyle = computed(() => {
-  const m = menu.value;
-  if (m === null) return {};
-  if (menuPos.value === null) return { left: `${m.anchor.left}px`, top: `${m.anchor.bottom}px`, visibility: 'hidden' as const };
-  return { left: `${menuPos.value.left}px`, top: `${menuPos.value.top}px` };
+  const cell = menuCell.value;
+  if (!menuOpen.value || cell === null) return [];
+  const current = finishedTile(props.game.puzzle, props.game.board, cell);
+  return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, cell, tile), current: tile === current }));
 });
 
-const focusCell = (cell: number): void => root.value?.querySelector<HTMLElement>(`[data-gridcell="${cell}"]`)?.focus();
-const menuButtons = (): HTMLElement[] => [...(menuEl.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+const focusCell = (cell: number): void => cellEl(cell)?.focus();
 
-/** Below the cell and centred on it, or above it when there is no room below, and always inside the viewport. */
-function placeMenu(): void {
-  const m = menu.value;
-  const el = menuEl.value;
-  if (m === null || el === null) return;
-  const { width, height } = el.getBoundingClientRect();
-  menuPos.value = placePopup(m.anchor, { width, height }, { width: document.documentElement.clientWidth, height: window.innerHeight });
-}
-
-async function openMenu(e: MouseEvent, cell: number): Promise<void> {
+function openMenu(e: MouseEvent, cell: number): void {
   if (props.game.locked || isGiven(cell)) return;
   e.preventDefault();
   cancelActiveGestures();
   pressed.value = false;
-  const box = (e.currentTarget as Element).getBoundingClientRect();
-  menuPos.value = null;
-  menu.value = { cell, anchor: box };
-  await nextTick();
-  placeMenu();
-  await nextTick(); // the menu is hidden until it has a position, and a hidden element cannot take focus
-  const buttons = menuButtons();
+  menuCell.value = cell;
   const enabled = (b: HTMLElement): boolean => b.getAttribute('aria-disabled') !== 'true';
-  (buttons.find((b) => b.getAttribute('aria-current') === 'true' && enabled(b)) ?? buttons.find(enabled) ?? buttons[0])?.focus({ preventScroll: true });
-}
-
-function closeMenu(refocus = false): void {
-  const cell = menu.value?.cell;
-  menu.value = null;
-  menuPos.value = null;
-  if (refocus && cell !== undefined) focusCell(cell);
+  void show((buttons) => buttons.find((b) => b.getAttribute('aria-current') === 'true' && enabled(b)) ?? buttons.find(enabled));
 }
 
 function choose(tile: Tile, fits: boolean): void {
-  const cell = menu.value?.cell;
-  if (!fits || cell === undefined) return;
+  const cell = menuCell.value;
+  if (!fits || cell === null) return;
   props.game.placeTile(cell, tile); // a no-op on the current tile: the board is unchanged, so no undo step
   closeMenu(true);
 }
-
-function onMenuKeydown(e: KeyboardEvent): void {
-  const buttons = menuButtons();
-  const at = buttons.indexOf(e.target as HTMLElement);
-  const go = (i: number): void => {
-    e.preventDefault();
-    buttons[(i + buttons.length) % buttons.length]?.focus();
-  };
-  switch (e.key) {
-    case 'ArrowRight':
-    case 'ArrowDown':
-      return go(at + 1);
-    case 'ArrowLeft':
-    case 'ArrowUp':
-      return go(at - 1);
-    case 'Home':
-      return go(0);
-    case 'End':
-      return go(buttons.length - 1);
-    case 'Escape':
-      e.preventDefault();
-      e.stopPropagation(); // the hotbar's document-level Escape would also drop the armed tile
-      return closeMenu(true);
-    case 'Tab':
-      return closeMenu(true);
-  }
-}
-
-function onDocPointerDown(e: Event): void {
-  if (menuEl.value?.contains(e.target as Node)) return;
-  closeMenu();
-  // The press only dismisses the menu: the click it leads to must not reach the board.
-  if ((e as PointerEvent).button === 0) swallowNextClick();
-}
-const dismiss = (): void => closeMenu();
-/** The menu is placed in viewport pixels, so a scroll or resize would leave it away from its cell. */
-watch(
-  () => menu.value !== null,
-  (open) => (open ? listenWhileOpen() : stopListening()),
-);
-function listenWhileOpen(): void {
-  document.addEventListener('pointerdown', onDocPointerDown, true);
-  window.addEventListener('resize', dismiss);
-  window.addEventListener('scroll', dismiss, true);
-}
-function stopListening(): void {
-  document.removeEventListener('pointerdown', onDocPointerDown, true);
-  window.removeEventListener('resize', dismiss);
-  window.removeEventListener('scroll', dismiss, true);
-}
-onBeforeUnmount(stopListening);
 </script>
 
 <template>
@@ -484,13 +406,14 @@ onBeforeUnmount(stopListening);
         </g>
       </svg>
       <div
-        v-if="menu"
+        v-if="menuOpen"
         ref="menuEl"
-        class="menu"
+        class="popup menu"
         role="menu"
         aria-label="Place a tile"
         :style="menuStyle"
         @keydown="onMenuKeydown"
+        @focusout="onMenuFocusOut"
         @contextmenu.prevent
       >
         <button
@@ -498,7 +421,7 @@ onBeforeUnmount(stopListening);
           :key="item.tile"
           type="button"
           role="menuitem"
-          class="item"
+          class="popup-item item"
           :class="{ out: !item.fits, current: item.current }"
           :aria-label="tileLabel(item.tile)"
           :aria-disabled="!item.fits || undefined"
@@ -610,45 +533,21 @@ onBeforeUnmount(stopListening);
   opacity: 0.55;
 }
 .menu {
-  position: fixed;
-  z-index: 20;
   display: grid;
   grid-template-columns: repeat(5, 44px);
   gap: 6px;
-  padding: 8px;
-  max-width: calc(100vw - 16px);
-  background: var(--surface-2);
-  border: var(--border-width) solid var(--ink);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-big);
 }
 .item {
-  appearance: none;
   position: relative;
   width: 44px;
   height: 44px;
   padding: 0;
-  background: var(--surface);
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  box-shadow: 0 3px 0 0 var(--ink);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 .item svg {
   display: block;
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-@media (hover: hover) {
-  .item:not(.out):hover {
-    background: var(--cell-done-bg);
-  }
-}
-.item:focus-visible {
-  outline: var(--border-width) solid var(--pipe-blue);
-  outline-offset: 2px;
 }
 /* Faded to 35% part by part rather than with the button's own opacity, so the focus ring keeps full strength. */
 .item.out {

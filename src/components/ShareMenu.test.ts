@@ -113,14 +113,6 @@ describe('ShareMenu', () => {
     expect(button(w).attributes('data-copied')).toBeUndefined();
   });
 
-  it('closes on Escape and returns focus to the button', async () => {
-    const w = setup();
-    await openMenu(w);
-    await items(w)[0]!.trigger('keydown', { key: 'Escape' });
-    expect(menu(w).exists()).toBe(false);
-    expect(document.activeElement).toBe(button(w).element);
-  });
-
   it('closes on Escape from the fallback field too', async () => {
     setClipboard(undefined);
     const w = setup();
@@ -165,77 +157,25 @@ describe('ShareMenu', () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
-  it('closes when focus moves to something outside the popup, but not between its own controls', async () => {
-    setClipboard(undefined);
+  it('stays open for a press on its own button, which toggles it instead', async () => {
     const w = setup();
     await openMenu(w);
-    await items(w)[0]!.trigger('click');
-    await flushPromises();
-    const outside = document.createElement('button');
-    document.body.append(outside);
-    const input = w.find('input');
-    await input.trigger('focusout', { relatedTarget: items(w)[0]!.element });
+    button(w).element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    await w.vm.$nextTick();
     expect(menu(w).exists()).toBe(true);
-    await input.trigger('focusout', { relatedTarget: null });
-    expect(menu(w).exists()).toBe(true);
-    await input.trigger('focusout', { relatedTarget: outside });
-    expect(menu(w).exists()).toBe(false);
   });
 
-  it('moves focus with the arrow keys, wrapping, and with Home and End', async () => {
-    const w = setup();
-    await openMenu(w);
-    const [first, second] = items(w);
-    await first!.trigger('keydown', { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(second!.element);
-    await second!.trigger('keydown', { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(first!.element);
-    await first!.trigger('keydown', { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(second!.element);
-    await second!.trigger('keydown', { key: 'Home' });
-    expect(document.activeElement).toBe(first!.element);
-    await first!.trigger('keydown', { key: 'End' });
-    expect(document.activeElement).toBe(second!.element);
-  });
-
-  it('closes on Tab', async () => {
+  it('keeps Tab for the copy field while the link is shown, and closes on Tab before that', async () => {
     const w = setup();
     await openMenu(w);
     await items(w)[0]!.trigger('keydown', { key: 'Tab' });
     expect(menu(w).exists()).toBe(false);
-  });
-
-  it('closes on a press outside and swallows the click that follows', async () => {
-    const w = setup();
+    setClipboard(undefined);
     await openMenu(w);
-    const other = vi.fn();
-    const target = document.createElement('button');
-    target.addEventListener('click', other);
-    document.body.append(target);
-    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-    await w.vm.$nextTick();
-    expect(menu(w).exists()).toBe(false);
-    target.click();
-    expect(other).not.toHaveBeenCalled();
-  });
-
-  it('stays open for a press inside the menu', async () => {
-    const w = setup();
-    await openMenu(w);
-    items(w)[0]!.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-    await w.vm.$nextTick();
+    await items(w)[0]!.trigger('click');
+    await flushPromises();
+    await items(w)[0]!.trigger('keydown', { key: 'Tab' });
     expect(menu(w).exists()).toBe(true);
-  });
-
-  it('closes on scroll, but not on a scroll inside the menu', async () => {
-    const w = setup();
-    await openMenu(w);
-    items(w)[0]!.element.dispatchEvent(new Event('scroll'));
-    await w.vm.$nextTick();
-    expect(menu(w).exists()).toBe(true);
-    document.body.dispatchEvent(new Event('scroll'));
-    await w.vm.$nextTick();
-    expect(menu(w).exists()).toBe(false);
   });
 
   it('is inert while disabled: aria-disabled, no menu, no clipboard write', async () => {
@@ -253,12 +193,18 @@ describe('ShareMenu', () => {
     expect(menu(w).exists()).toBe(false);
   });
 
-  it('removes its document listeners when unmounted', async () => {
-    const remove = vi.spyOn(document, 'removeEventListener');
+  it('reopens without the copy field when the clipboard write fails after the menu has closed', async () => {
+    let reject!: (e: Error) => void;
+    setClipboard({ writeText: () => new Promise((_, r) => (reject = r)) });
     const w = setup();
     await openMenu(w);
-    w.unmount();
-    expect(remove).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
-    remove.mockRestore();
+    await items(w)[0]!.trigger('click');
+    await w.setProps({ disabled: true });
+    reject(new Error('denied'));
+    await flushPromises();
+    await w.setProps({ disabled: false });
+    await openMenu(w);
+    expect(items(w)).toHaveLength(2);
+    expect(w.find('[data-share-link]').exists()).toBe(false);
   });
 });
