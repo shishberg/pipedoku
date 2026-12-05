@@ -38,9 +38,9 @@ export interface Store {
 }
 
 const PREFIX = 'pipedoku:v1:';
-const TIER_KEY = `${PREFIX}tier`;
-const SHARED_KEY = `${PREFIX}shared`;
-const gameKey = (date: string, tier: TierId): string => `${PREFIX}${date}:${tier}`;
+export const TIER_KEY = `${PREFIX}tier`;
+export const SHARED_KEY = `${PREFIX}shared`;
+export const gameKey = (date: string, tier: TierId): string => `${PREFIX}${date}:${tier}`;
 
 const isTier = (v: unknown): v is TierId => TIER_IDS.includes(v as TierId);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;

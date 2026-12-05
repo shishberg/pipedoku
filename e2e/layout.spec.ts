@@ -1,145 +1,267 @@
-import { expect } from '@playwright/test';
-import { board, hotbarOrder, test } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { encodeShare } from '../src/game/share';
+import { TIER_IDS, TIERS } from '../src/engine/tiers';
+import { board, hotbarOrder, openGame, PINNED_DATE, settle, slot, test } from './helpers';
 
-/** The gap between the banner's bottom edge and the board's top edge, in CSS px. */
-async function gapUnderBanner(page: import('@playwright/test').Page): Promise<number> {
-  await board(page).waitFor();
-  const measure = async (): Promise<number> => {
-    const bar = (await page.locator('header.bar').boundingBox())!;
-    const frame = (await board(page).boundingBox())!;
-    return frame.y - (bar.y + bar.height);
-  };
-  // The stage sizes the board after its first measurement, so wait until two reads in a row agree.
-  let last = NaN;
-  await expect
-    .poll(async () => {
-      const now = await measure();
-      const stable = now === last;
-      last = now;
-      return stable;
-    })
-    .toBe(true);
-  return measure();
+interface Viewport {
+  width: number;
+  height: number;
+  /** The layout the viewport gets: `row` puts the header beside the board. */
+  layout: 'row' | 'column';
+  /** The smallest board width, in px. */
+  leastBoard?: number;
+  /** How many columns the Expert hotbar has. */
+  expertColumns?: 1 | 2;
+  /** The header's top lines up with the board and the hotbar. */
+  alignedTops?: true;
+  /** Whether the top bar is checked on the daily puzzle, the shared puzzle, or both. */
+  topBar?: ('daily' | 'shared')[];
+}
+
+/** Every viewport the layout is checked at. Each runs the same assertions on every tier, plus the ones its fields ask for. */
+const VIEWPORTS: Viewport[] = [
+  { width: 568, height: 320, layout: 'row', leastBoard: 140, expertColumns: 2 },
+  { width: 667, height: 375, layout: 'row', leastBoard: 230 },
+  { width: 740, height: 360, layout: 'row', expertColumns: 2, topBar: ['shared'] },
+  { width: 844, height: 390, layout: 'row', leastBoard: 330 },
+  { width: 900, height: 500, layout: 'row', leastBoard: 400 },
+  { width: 915, height: 412, layout: 'row', expertColumns: 2 },
+  { width: 1024, height: 600, layout: 'row', leastBoard: 480 },
+  { width: 1280, height: 680, layout: 'row', leastBoard: 560, alignedTops: true },
+  { width: 1280, height: 720, layout: 'row', expertColumns: 1 },
+  { width: 1280, height: 800, layout: 'row' },
+  { width: 1440, height: 800, layout: 'row', leastBoard: 560, expertColumns: 1, alignedTops: true, topBar: ['shared'] },
+  { width: 1440, height: 900, layout: 'row' },
+  { width: 320, height: 640, layout: 'column', topBar: ['shared'] },
+  { width: 320, height: 740, layout: 'column', topBar: ['daily'] },
+  { width: 360, height: 740, layout: 'column', topBar: ['shared'] },
+  { width: 375, height: 667, layout: 'column', topBar: ['shared'] },
+  { width: 375, height: 740, layout: 'column', topBar: ['daily'] },
+  { width: 390, height: 844, layout: 'column' },
+  { width: 430, height: 932, layout: 'column' },
+  { width: 1024, height: 768, layout: 'column' },
+  { width: 1728, height: 1000, layout: 'column' },
+];
+
+const narrow = VIEWPORTS.filter((v) => v.layout === 'column' && v.width <= 375);
+const named = (v: Viewport): string => `${v.width}x${v.height}`;
+
+const measure = (page: Page) =>
+  page.evaluate(() => {
+    const box = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const one = (selector: string) => box(document.querySelector(selector)!);
+    const header = document.querySelector('header')!;
+    const bar = box(header);
+    const outside = [...header.querySelectorAll('h1, button')].filter((e) => {
+      const r = box(e);
+      return r.left < bar.left || r.right > bar.right || r.top < bar.top || r.bottom > bar.bottom;
+    }).length;
+    return {
+      layout: document.querySelector('[data-layout]')!.getAttribute('data-layout'),
+      bar,
+      outside,
+      board: one('[data-board]'),
+      hotbar: one('[role="toolbar"]'),
+      title: one('h1'),
+      slots: [...document.querySelectorAll('[data-slot]')].map(box),
+      scrollW: document.documentElement.scrollWidth,
+      scrollH: document.documentElement.scrollHeight,
+      w: window.innerWidth,
+      h: window.innerHeight,
+    };
+  });
+
+/** Opens a tier and measures the page once the board and the hotbar have settled. */
+async function measured(page: Page, tier: (typeof TIER_IDS)[number]) {
+  await openGame(page, tier);
+  await expect(page.locator('[data-slot]')).toHaveCount(TIERS[tier].size);
+  await settle(slot(page, TIERS[tier].size - 1));
+  await settle(board(page));
+  return measure(page);
+}
+
+const columnsOf = (slots: { left: number }[]): number => new Set(slots.map((s) => Math.round(s.left))).size;
+const rowsOf = (slots: { top: number }[]): number => new Set(slots.map((s) => Math.round(s.top))).size;
+
+for (const v of VIEWPORTS) {
+  test.describe(named(v), () => {
+    test.use({ viewport: { width: v.width, height: v.height } });
+
+    for (const tier of TIER_IDS) {
+      test(`${tier}: ${v.layout} layout, and the title, board and hotbar fit without scrolling`, async ({ page }) => {
+        const m = await measured(page, tier);
+        expect(m.layout).toBe(v.layout);
+        expect(m.slots).toHaveLength(TIERS[tier].size);
+        expect(m.hotbar.bottom).toBeLessThanOrEqual(m.h);
+        expect(m.hotbar.right).toBeLessThanOrEqual(m.w);
+        expect(m.board.bottom).toBeLessThanOrEqual(m.h);
+        expect(m.title.top).toBeGreaterThanOrEqual(0);
+        expect(m.scrollW).toBeLessThanOrEqual(m.w);
+        expect(m.scrollH).toBeLessThanOrEqual(m.h);
+        expect(m.outside).toBe(0);
+        if (v.leastBoard !== undefined) expect(m.board.width).toBeGreaterThanOrEqual(v.leastBoard);
+        if (v.layout === 'row') {
+          const columns = columnsOf(m.slots);
+          expect(columns).toBeLessThanOrEqual(2);
+          expect(rowsOf(m.slots)).toBe(Math.ceil(m.slots.length / columns));
+          for (const s of m.slots) {
+            expect(s.width).toBeGreaterThanOrEqual(40);
+            expect(Math.abs(s.width - s.height)).toBeLessThan(1);
+          }
+          expect(m.bar.right).toBeLessThanOrEqual(m.board.left);
+          expect(m.bar.left).toBeGreaterThanOrEqual(0);
+          expect(m.bar.bottom).toBeLessThanOrEqual(m.h);
+          expect(m.board.right).toBeLessThan(m.hotbar.left);
+        }
+        if (v.alignedTops) {
+          expect(Math.abs(m.bar.top - m.board.top)).toBeLessThanOrEqual(3);
+          expect(Math.abs(m.bar.top - m.hotbar.top)).toBeLessThanOrEqual(3);
+        }
+      });
+    }
+
+    if (v.expertColumns !== undefined) {
+      const columns = v.expertColumns;
+      test(`expert: the hotbar is ${columns} column${columns === 1 ? '' : 's'}, in reading order${columns === 2 ? ', and neighbouring slots connect' : ''}`, async ({ page }) => {
+        const { slots } = await measured(page, 'expert');
+        expect(columnsOf(slots)).toBe(columns);
+        const order = await hotbarOrder(page);
+        const arm = (tile: number, dir: number): boolean => (tile & (1 << dir)) !== 0;
+        for (let i = 0; i < slots.length; i++) {
+          const next = slots[i + columns];
+          if (next !== undefined) {
+            expect(Math.round(next.left)).toBe(Math.round(slots[i]!.left));
+            expect(next.top).toBeGreaterThan(slots[i]!.top);
+            if (columns === 2) expect(arm(order[i]!, 2)).toBe(arm(order[i + 2]!, 0));
+          }
+          if (columns === 2 && i % 2 === 0) {
+            expect(Math.round(slots[i + 1]!.top)).toBe(Math.round(slots[i]!.top));
+            expect(slots[i + 1]!.left).toBeGreaterThan(slots[i]!.left);
+            expect(arm(order[i]!, 1)).toBe(arm(order[i + 1]!, 3));
+          }
+        }
+      });
+    }
+
+    for (const mode of v.topBar ?? []) {
+      test(`the title and the five icon buttons fit the top bar, ${mode === 'shared' ? 'with the shared label' : 'with the tier buttons'}`, async ({ page }) => {
+        const puzzle = await openGame(page);
+        if (mode === 'shared') {
+          await page.goto(`/#${encodeShare({ puzzle, origin: { tier: 'easy', date: PINNED_DATE } })}`);
+          await expect(page.locator('[data-shared-label]')).toBeVisible();
+        }
+        await expectTopBarFits(page);
+      });
+    }
+  });
+}
+
+const ICONS = ['[data-undo]', '[data-redo]', '[data-reset]', '[data-share]', '[data-theme-toggle]'];
+
+/** Every control in the top bar is inside the bar and the viewport, none overlap, the icon buttons share one row and the title is on one line. */
+async function expectTopBarFits(page: Page): Promise<void> {
+  await expect(page.locator('[data-value]')).toHaveText(['Easy', 'Medium', 'Hard', 'Expert']);
+  const m = await page.evaluate(
+    ({ selectors }) => {
+      const rect = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+      };
+      const title = document.querySelector('h1')!;
+      return {
+        bar: rect(document.querySelector('header')!),
+        rects: selectors.map((s) => rect(document.querySelector(s)!)),
+        title: { height: title.getBoundingClientRect().height, fontSize: parseFloat(getComputedStyle(title).fontSize) },
+        scroll: document.documentElement.scrollWidth,
+        inner: window.innerWidth,
+      };
+    },
+    { selectors: ['h1', ...TIER_IDS.map((t) => `[data-value="${t}"]`), ...ICONS] },
+  );
+  expect(m.scroll).toBeLessThanOrEqual(m.inner);
+  expect(m.title.height).toBeLessThan(m.title.fontSize * 1.5);
+  for (const r of m.rects) {
+    expect(r.left).toBeGreaterThanOrEqual(Math.max(0, m.bar.left));
+    expect(r.right).toBeLessThanOrEqual(Math.min(m.inner, m.bar.right));
+    expect(r.bottom).toBeLessThanOrEqual(m.bar.bottom);
+  }
+  const icons = m.rects.slice(-ICONS.length);
+  for (const r of icons) expect(r.top).toBe(icons[0]!.top);
+  const overlaps = (a: (typeof m.rects)[0], b: (typeof m.rects)[0]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  for (let i = 0; i < m.rects.length; i++) {
+    for (let j = i + 1; j < m.rects.length; j++) expect(overlaps(m.rects[i]!, m.rects[j]!)).toBe(false);
+  }
+}
+
+for (const v of narrow) {
+  test.describe(`${named(v)} phone`, () => {
+    test.use({ viewport: { width: v.width, height: v.height } });
+
+    test('the four tier buttons share one row and none clips its label', async ({ page }) => {
+      await openGame(page);
+      const m = await page.locator('[data-value]').evaluateAll((els) =>
+        els.map((e) => ({ top: Math.round(e.getBoundingClientRect().top), clipped: e.scrollWidth > e.clientWidth })),
+      );
+      expect(m).toHaveLength(4);
+      // The selected button sits a few pixels lower, so compare with a tolerance.
+      expect(Math.max(...m.map((b) => b.top)) - Math.min(...m.map((b) => b.top))).toBeLessThan(6);
+      expect(m.some((b) => b.clipped)).toBe(false);
+    });
+
+    test('Expert puts all its slots in one row', async ({ page }) => {
+      const { slots } = await measured(page, 'expert');
+      expect(rowsOf(slots)).toBe(1);
+      // Ten slots in one row are 28 px at 375 px wide and 23 px at 320 px wide.
+      for (const s of slots) expect(s.width).toBeGreaterThan(v.width === 320 ? 20 : 24);
+    });
+  });
 }
 
 test.describe('portrait phone', () => {
   test.use({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.6, isMobile: true, hasTouch: true });
 
   test('the board sits close under the banner', async ({ page }) => {
-    await page.goto('/');
-    const gap = await gapUnderBanner(page);
+    await openGame(page);
+    await settle(board(page));
+    const m = await measure(page);
+    const gap = m.board.top - m.bar.bottom;
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThanOrEqual(24);
   });
 });
 
-const SIDE_VIEWPORTS: [number, number][] = [
-  [1440, 800],
-  [1280, 720],
-];
-/** Short landscape windows, where one column of ten slots would be under 40px. */
-const SHORT_VIEWPORTS: [number, number][] = [
-  [915, 412],
-  [740, 360],
-  [568, 320],
-];
-
-for (const [width, height] of SIDE_VIEWPORTS) {
-  test.describe(`side layout ${width}x${height}`, () => {
-    test.use({ viewport: { width, height } });
-
-    test('the expert hotbar is one column that fits the viewport height', async ({ page }) => {
-      await page.goto('/');
-      await page.locator('[data-value="expert"]').click();
-      await expect(page.locator('[data-slot]')).toHaveCount(10);
-      await board(page).waitFor();
-      // The stage sizes the slots and board after its first measurement, so wait for the layout to settle.
-      let last = '';
-      await expect
-        .poll(async () => {
-          const now = JSON.stringify(await page.locator('[data-slot]').last().boundingBox());
-          const stable = now === last;
-          last = now;
-          return stable;
-        })
-        .toBe(true);
-      const slots = await page.locator('[data-slot]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
-      const hotbar = (await page.locator('[role="toolbar"]').boundingBox())!;
-      const frame = (await board(page).boundingBox())!;
-      expect(new Set(slots.map((r) => Math.round(r.x))).size).toBe(1);
-      expect(slots.map((r) => r.y)).toEqual([...slots.map((r) => r.y)].sort((a, b) => a - b));
-      expect(hotbar.y + hotbar.height).toBeLessThanOrEqual(height);
-      expect(frame.x + frame.width).toBeLessThan(hotbar.x);
-      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
-    });
-  });
-}
-
-/** Waits for the hotbar to stop moving, and returns every slot's box. */
-async function settledSlots(page: import('@playwright/test').Page) {
-  await page.goto('/');
-  await page.locator('[data-value="expert"]').click();
-  await expect(page.locator('[data-slot]')).toHaveCount(10);
-  await board(page).waitFor();
-  let last = '';
-  await expect
-    .poll(async () => {
-      const now = JSON.stringify(await page.locator('[data-slot]').last().boundingBox());
-      const stable = now === last;
-      last = now;
-      return stable;
-    })
-    .toBe(true);
-  return page.locator('[data-slot]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()));
-}
-
-for (const [width, height] of SHORT_VIEWPORTS) {
-  test.describe(`side layout ${width}x${height}`, () => {
-    test.use({ viewport: { width, height } });
-
-    test('the expert hotbar is two columns of slots at least 40px square, whose neighbours connect', async ({ page }) => {
-      const slots = await settledSlots(page);
-      const order = await hotbarOrder(page);
-      const hotbar = (await page.locator('[role="toolbar"]').boundingBox())!;
-      const frame = (await board(page).boundingBox())!;
-      expect(new Set(slots.map((r) => Math.round(r.x))).size).toBe(2);
-      for (const r of slots) {
-        expect(r.width).toBeGreaterThanOrEqual(40);
-        expect(r.height).toBeGreaterThanOrEqual(40);
-      }
-      // Reading order: left, right, next row.
-      const arm = (tile: number, dir: number): boolean => (tile & (1 << dir)) !== 0;
-      for (let i = 0; i < slots.length; i++) {
-        if (i % 2 === 0) {
-          expect(Math.round(slots[i + 1]!.y)).toBe(Math.round(slots[i]!.y));
-          expect(slots[i + 1]!.x).toBeGreaterThan(slots[i]!.x);
-          expect(arm(order[i]!, 1)).toBe(arm(order[i + 1]!, 3));
-        }
-        if (i + 2 < slots.length) {
-          expect(Math.round(slots[i + 2]!.x)).toBe(Math.round(slots[i]!.x));
-          expect(slots[i + 2]!.y).toBeGreaterThan(slots[i]!.y);
-          expect(arm(order[i]!, 2)).toBe(arm(order[i + 2]!, 0));
-        }
-      }
-      expect(hotbar.y + hotbar.height).toBeLessThanOrEqual(height);
-      expect(frame.x + frame.width).toBeLessThan(hotbar.x);
-      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    });
-  });
-}
-
 test.describe('the hotbar follows the window height', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
   test('it is one column when tall enough and two when shortened, keeping the selected tile', async ({ page }) => {
-    const slots = await settledSlots(page);
-    expect(new Set(slots.map((r) => Math.round(r.x))).size).toBe(1);
-    await page.locator('[data-slot]').nth(3).click();
+    const { slots } = await measured(page, 'expert');
+    expect(columnsOf(slots)).toBe(1);
+    await slot(page, 3).click();
     const tile = (await hotbarOrder(page))[3];
     await page.setViewportSize({ width: 915, height: 412 });
-    await expect.poll(async () => new Set(await page.locator('[data-slot]').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)))).size).toBe(2);
+    await expect.poll(async () => columnsOf((await measure(page)).slots)).toBe(2);
     const selected = await page.locator('[data-slot][aria-pressed="true"]').getAttribute('data-slot');
     expect((await hotbarOrder(page))[Number(selected)]).toBe(tile);
   });
+});
+
+test('resizing from a wide viewport to a small one and back gives the sizes of a fresh load', async ({ page }) => {
+  const sizes = async () => {
+    const m = await measure(page);
+    return { board: Math.round(m.board.width), slot: Math.round(m.slots[0]!.width), layout: m.layout };
+  };
+  await page.setViewportSize({ width: 900, height: 500 });
+  await openGame(page);
+  await expect(slot(page, 0)).toBeVisible();
+  const direct = await sizes();
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await expect.poll(async () => (await sizes()).board).toBeGreaterThan(direct.board);
+  await page.setViewportSize({ width: 900, height: 500 });
+  await expect.poll(sizes).toEqual(direct);
+  await page.setViewportSize({ width: 1280, height: 680 });
+  await page.setViewportSize({ width: 900, height: 500 });
+  await expect.poll(sizes).toEqual(direct);
 });

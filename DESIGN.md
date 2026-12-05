@@ -77,7 +77,7 @@ The only text is the title, the tier labels, the share menu's two item labels an
 - `src/engine/` is pure TypeScript with no Vue: tiles, rng, solver, grader, puzzle (the `Puzzle` type), generator, daily (versions, seed and local date), patterns, board (walls and the placement rule), validate, fit, hotbarOrder.
 - `src/game/` holds game state, storage and share codes; `src/components/` the Vue UI.
 - Shared components and theme tokens are in `src/ui/`.
-- Tests: Vitest for the engine and components, Playwright for end-to-end.
+- Tests: Vitest for the engine and components, Playwright for end-to-end. Playwright owns what needs a real browser (layout at real viewports, real pointer, touch and drag input, the clipboard, reload and persistence, the address bar, focus movement, hit-testing CSS); Vitest owns everything else.
 
 ## Build
 

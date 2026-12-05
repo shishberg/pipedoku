@@ -77,6 +77,23 @@ describe('tap to place', () => {
     expect(wrapper.find(`[data-hit][data-cell="${given}"]`).exists()).toBe(false);
   });
 
+  it('leaves a finished neighbour alone when a tapped tile would change it', async () => {
+    const { wrapper } = await start();
+    const pair = frees.flatMap((a) => ([1, 2] as const).map((d) => ({ a, b: neighbourCell(puzzle, a, d), d }))).find(({ b }) => frees.includes(b))!;
+    const east = pair.d === 1;
+    const aTile = tiles.findIndex((t) => (east ? (t & 2) !== 0 : (t & 4) !== 0));
+    const bBad = tiles.findIndex((t) => (east ? (t & 8) === 0 : (t & 1) === 0));
+    await slot(wrapper, aTile).trigger('click');
+    await hit(wrapper, pair.a).trigger('click');
+    const cellA = () => wrapper.find(`[data-art] [data-cell="${pair.a}"]`);
+    expect(cellA().attributes('data-view')).toBe('tile');
+    const before = cellA().html();
+    await slot(wrapper, bBad).trigger('click');
+    await hit(wrapper, pair.b).trigger('click');
+    expect(cellA().html()).toBe(before);
+    expect(wrapper.find(`[data-art] [data-cell="${pair.b}"]`).attributes('data-view')).not.toBe('tile');
+  });
+
   it('places the numbered hotbar tile from the keyboard', async () => {
     const { wrapper } = await start();
     await wrapper.find(`[data-gridcell="${frees[0]}"]`).trigger('keydown', { key: '3' });

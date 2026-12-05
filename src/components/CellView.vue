@@ -44,6 +44,7 @@ const draftMask = computed(() => pipeMask(props.arms));
       class="body"
       data-cell-body
       :class="{ bounce: win?.bounce }"
+      :data-bounce="win?.bounce ? true : undefined"
       :style="win?.bounce ? { '--bounce-delay': `${win.bounce.delay}ms`, '--bounce-duration': `${win.bounce.duration}ms` } : undefined"
     >
       <rect width="100" height="100" class="bg" :class="{ given, done: tile !== null && !given }" :data-bg="given ? 'given' : tile !== null ? 'done' : 'open'" />

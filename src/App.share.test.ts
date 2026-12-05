@@ -179,6 +179,22 @@ describe('opening a link', () => {
     expect(wrapper.find('[data-board]').exists()).toBe(true);
   });
 
+  it('restores the daily board as it was when the tier is clicked after a link', async () => {
+    const wrapper = mountApp({ loader: loader() });
+    await flushPromises();
+    const dailyOpen = daily.givens.findIndex((g) => g === null);
+    await hit(wrapper, dailyOpen).trigger('click');
+    const art = () => wrapper.findAll('[data-art] [data-cell]').map((c) => [c.attributes('data-view'), ...c.findAll('[data-arm]').map((a) => a.attributes('data-state'))].join());
+    const before = art();
+    at(`#${startCode}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    await flushPromises();
+    expect(art()).not.toEqual(before);
+    await wrapper.find('[data-value="easy"]').trigger('click');
+    await flushPromises();
+    expect(art()).toEqual(before);
+  });
+
   it('keeps the solved checks on the tier buttons in shared mode', async () => {
     const backend = memoryBackend();
     const done = createGame(daily);

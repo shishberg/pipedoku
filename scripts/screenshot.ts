@@ -9,8 +9,10 @@ import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { TIER_IDS } from '../src/engine/tiers';
-import { cell, openCells, savedPuzzle, slot, hit, E2E_MODE } from '../e2e/helpers';
+import { TIER_IDS, type TierId } from '../src/engine/tiers';
+import { THEME_STORAGE_KEY } from '../src/ui/theme';
+import { cell, E2E_MODE, fill, savedPuzzle, tierButton } from '../e2e/helpers';
+import { openCells } from '../e2e/puzzle';
 
 const { values: flags, positionals } = parseArgs({
   options: { card: { type: 'string' }, date: { type: 'string' } },
@@ -19,11 +21,13 @@ const { values: flags, positionals } = parseArgs({
 // The default day's tile set has curves, a cross and an empty tile, so the images show a wide range of tiles.
 const DEFAULT_TIER = 'medium';
 const DEFAULT_DATE = '2026-06-10';
-const TIER = positionals[0] ?? DEFAULT_TIER;
-if (!(TIER_IDS as readonly string[]).includes(TIER)) {
-  console.error(`Unknown tier "${TIER}". Valid tiers: ${TIER_IDS.join(', ')}.`);
+const isTier = (v: string): v is TierId => (TIER_IDS as readonly string[]).includes(v);
+const requested = positionals[0] ?? DEFAULT_TIER;
+if (!isTier(requested)) {
+  console.error(`Unknown tier "${requested}". Valid tiers: ${TIER_IDS.join(', ')}.`);
   process.exit(1);
 }
+const TIER: TierId = requested;
 const DATE = flags.date ?? DEFAULT_DATE;
 if (!/^\d{4}-\d{2}-\d{2}$/.test(DATE)) {
   console.error(`Bad date "${DATE}". Use YYYY-MM-DD.`);
@@ -47,28 +51,16 @@ async function render(browser: Browser, url: string): Promise<{ block: Buffer; w
   try {
     const page = await context.newPage();
     await page.clock.setFixedTime(FROZEN);
-    await page.addInitScript(() => localStorage.setItem('shishberg:theme', 'light'));
+    await page.addInitScript((key) => localStorage.setItem(key, 'light'), THEME_STORAGE_KEY);
     await page.goto(url);
-    await page.locator(`[data-value="${TIER}"]`).click();
-    const puzzle = await savedPuzzle(page, TIER);
-    const order = await page.locator('[data-slot] [data-tile]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-tile'))));
+    await tierButton(page, TIER).click();
+    const puzzle = await savedPuzzle(page, TIER, DATE);
 
     const open = openCells(puzzle);
     const hash = (i: number): number => (Math.imul(i + 1, 2654435761) >>> 0) / 2 ** 32;
     const cells = open.filter((i) => hash(i) < FILLED);
     if (cells.length === 0) throw new Error(`${TIER}: no open cells to fill`);
-
-    const byTile = new Map<number, number[]>();
-    for (const i of cells) {
-      const tile = puzzle.solution[i]!;
-      const targets = byTile.get(tile) ?? [];
-      targets.push(i);
-      byTile.set(tile, targets);
-    }
-    for (const [tile, targets] of byTile) {
-      await slot(page, order.indexOf(tile)).click();
-      for (const i of targets) await hit(page, i).click();
-    }
+    await fill(page, puzzle, cells);
 
     // Drop the armed hotbar tile, move the pointer away and drop focus, so no hover, drop or focus highlight is in the image.
     await page.keyboard.press('Escape');
@@ -82,7 +74,7 @@ async function render(browser: Browser, url: string): Promise<{ block: Buffer; w
     const size = Math.sqrt(puzzle.givens.length);
     const col0 = Math.floor((size - BLOCK.cols) / 2);
     const row0 = Math.floor((size - BLOCK.rows) / 2);
-    const art = await page.locator('[data-board] svg.art').evaluate((el) => {
+    const art = await page.locator('[data-board] svg:has([data-art])').evaluate((el) => {
       const svg = el as unknown as SVGSVGElement;
       const r = svg.getBoundingClientRect();
       return { x: r.x, y: r.y, unit: r.width / svg.viewBox.baseVal.width, vbx: svg.viewBox.baseVal.x };
