@@ -87,7 +87,7 @@ export function usePopupMenu(options: PopupMenuOptions) {
     if (!open.value) return;
     open.value = false;
     pos.value = null;
-    if (refocus) options.anchor()?.focus();
+    if (refocus) options.anchor()?.focus({ preventScroll: true });
     options.onClose?.();
   }
 

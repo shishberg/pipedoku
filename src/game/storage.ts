@@ -1,22 +1,17 @@
-import type { Puzzle } from '../engine/puzzle';
+import { MAX_SIZE, MIN_SIZE, type Puzzle } from '../engine/puzzle';
 import { TIER_IDS, type TierId } from '../engine/tiers';
-import { getModel } from '../engine/model';
-import { DIRS, hasArm, opposite, rotate, type Tile } from '../engine/tiles';
-import { givensAgree, isWall, wallsFit, type Walls } from '../engine/board';
-import { encodeShare, MAX_SIZE, MIN_SIZE, type ShareOrigin } from './share';
+import { validate } from '../engine/validate';
+import { rotate } from '../engine/tiles';
+import { givensAgree, initialBoard, isWall, wallsFit, type Walls } from '../engine/board';
 
-export interface Saved {
-  puzzle: Puzzle;
+/** What a slot stores about the player's board. */
+export interface Progress {
   walls: Walls;
   solved: boolean;
 }
 
-/** The game opened from a share link. It is one slot, whatever day or tier the link came from. */
-export interface SavedShared {
+export interface Saved extends Progress {
   puzzle: Puzzle;
-  origin: ShareOrigin;
-  walls: Walls;
-  solved: boolean;
 }
 
 /** The slice of `Storage` the game uses. */
@@ -34,10 +29,10 @@ export interface Store {
   save(date: string, tier: TierId, saved: Saved): void;
   /** Removes every saved game that is not for `date`. */
   prune(date: string): void;
-  /** The saved walls and solved flag when the slot's start code is `code`, the code of `puzzle`. Skips decoding the slot, since the caller already has the puzzle. */
-  loadSharedFor(code: string, puzzle: Puzzle): { walls: Walls; solved: boolean } | null;
-  /** Replaces the shared slot. */
-  saveShared(saved: SavedShared): void;
+  /** The shared slot's progress when its start code is `code`, the code of `puzzle`. Skips decoding the slot, since the caller already has the puzzle. */
+  loadShared(code: string, puzzle: Puzzle): Progress | null;
+  /** Replaces the shared slot, which holds one game whatever day or tier its link came from. */
+  saveShared(code: string, progress: Progress): void;
   lastTier(): TierId | null;
   setLastTier(tier: TierId): void;
 }
@@ -55,14 +50,6 @@ const isTile = (v: unknown): v is number => Number.isInteger(v) && (v as number)
 const isTileSet = (tiles: readonly number[]): boolean =>
   tiles.every((t, i) => isTile(t) && (i === 0 || tiles[i - 1]! < t) && [1, 2, 3].every((k) => tiles.includes(rotate(t, k))));
 
-/** True when `solution` fills every row and column with each tile once and the arms of neighbouring cells match, wrapping at the edges. */
-function isSolvedGrid(size: number, tiles: readonly Tile[], solution: readonly Tile[]): boolean {
-  const m = getModel({ size, tiles });
-  if (!solution.every((t) => m.tileIndex[t]! >= 0)) return false;
-  if (!m.lines.every((cells) => new Set(Array.from(cells, (c) => solution[c])).size === size)) return false;
-  return solution.every((t, cell) => DIRS.every((d) => hasArm(t, d) === hasArm(solution[m.neighbour[cell * 4 + d]!]!, opposite(d))));
-}
-
 /**
  * A saved puzzle is kept for its date when it is a valid puzzle on its own terms, whatever the tier's spec is now.
  * A tier change therefore takes effect from the next day for anyone who already loaded today's puzzle.
@@ -72,21 +59,26 @@ function parsePuzzle(v: unknown, tier: TierId): Puzzle | null {
   const { size, tiles, givens, solution } = v;
   if (typeof size !== 'number' || !Number.isInteger(size) || size < MIN_SIZE || size > MAX_SIZE) return null;
   const cells = size ** 2;
-  if (!Array.isArray(tiles) || tiles.length !== size || !tiles.every(isTile) || !isTileSet(tiles)) return null;
+  if (!Array.isArray(tiles) || tiles.length !== size || !isTileSet(tiles)) return null;
   if (!Array.isArray(givens) || givens.length !== cells || !givens.every((g) => g === null || isTile(g))) return null;
   if (!Array.isArray(solution) || solution.length !== cells || !solution.every(isTile)) return null;
-  if (!isSolvedGrid(size, tiles, solution)) return null;
+  const full: Puzzle = { tier, size, tiles, givens: solution };
+  if (!givensAgree(full) || !validate(full, initialBoard(full)).solved) return null;
   if (!givens.every((g, i) => g === null || g === solution[i])) return null;
-  const puzzle: Puzzle = { tier, size, tiles, givens, solution };
-  return givensAgree(puzzle) ? puzzle : null;
+  return { tier, size, tiles, givens, solution };
 }
 
-function parseSaved(raw: string, tier: TierId): Saved | null {
-  const data: unknown = JSON.parse(raw);
-  if (!isObject(data) || typeof data.solved !== 'boolean' || !Array.isArray(data.walls) || !data.walls.every(isWall)) return null;
-  const puzzle = parsePuzzle(data.puzzle, tier);
-  if (puzzle === null || !wallsFit(puzzle, data.walls)) return null;
-  return { puzzle, walls: data.walls, solved: data.solved };
+function parseProgress(data: Record<string, unknown>, puzzle: Puzzle): Progress | null {
+  const { walls, solved } = data;
+  if (typeof solved !== 'boolean' || !Array.isArray(walls) || !walls.every(isWall)) return null;
+  return wallsFit(puzzle, walls) ? { walls, solved } : null;
+}
+
+/** The object stored under `key`, or null. Throws on bad JSON, which `guard` turns into its fallback. */
+function readObject(b: Backend, key: string): Record<string, unknown> | null {
+  const raw = b.getItem(key);
+  const data: unknown = raw === null ? null : JSON.parse(raw);
+  return isObject(data) ? data : null;
 }
 
 /** Every read and write is guarded: a missing or throwing backend makes the game run without saving. */
@@ -102,15 +94,12 @@ export function createStore(backend: Backend | null): Store {
   return {
     load: (date, tier) =>
       guard(null, (b) => {
-        const raw = b.getItem(gameKey(date, tier));
-        if (raw === null) return null;
-        try {
-          return parseSaved(raw, tier);
-        } catch {
-          return null;
-        }
+        const data = readObject(b, gameKey(date, tier));
+        const puzzle = data && parsePuzzle(data.puzzle, tier);
+        const progress = puzzle && parseProgress(data, puzzle);
+        return puzzle && progress && { puzzle, ...progress };
       }),
-    save: (date, tier, saved) => guard(undefined, (b) => b.setItem(gameKey(date, tier), JSON.stringify(saved))),
+    save: (date, tier, saved) => guard(undefined, (b) => b.setItem(gameKey(date, tier), JSON.stringify({ puzzle: saved.puzzle, walls: saved.walls, solved: saved.solved }))),
     prune: (date) =>
       guard(undefined, (b) => {
         const keep = `${PREFIX}${date}:`;
@@ -121,23 +110,12 @@ export function createStore(backend: Backend | null): Store {
         }
         for (const k of stale) b.removeItem(k);
       }),
-    loadSharedFor: (code, puzzle) =>
+    loadShared: (code, puzzle) =>
       guard(null, (b) => {
-        const raw = b.getItem(SHARED_KEY);
-        if (raw === null) return null;
-        try {
-          const data: unknown = JSON.parse(raw);
-          if (!isObject(data) || data.code !== code || typeof data.solved !== 'boolean') return null;
-          if (!Array.isArray(data.walls) || !data.walls.every(isWall) || !wallsFit(puzzle, data.walls)) return null;
-          return { walls: data.walls, solved: data.solved };
-        } catch {
-          return null;
-        }
+        const data = readObject(b, SHARED_KEY);
+        return data && data.code === code ? parseProgress(data, puzzle) : null;
       }),
-    saveShared: (saved) =>
-      guard(undefined, (b) =>
-        b.setItem(SHARED_KEY, JSON.stringify({ code: encodeShare({ puzzle: saved.puzzle, origin: saved.origin }), walls: saved.walls, solved: saved.solved })),
-      ),
+    saveShared: (code, progress) => guard(undefined, (b) => b.setItem(SHARED_KEY, JSON.stringify({ code, walls: progress.walls, solved: progress.solved }))),
     lastTier: () =>
       guard(null, (b) => {
         const t = b.getItem(TIER_KEY);

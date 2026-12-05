@@ -1,14 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import App from './App.vue';
-import { fixturePuzzle, memoryBackend, smallPuzzle, solve } from './game/testing';
+import { armsOf, hit, mountApp } from './appTesting';
+import { fixturePuzzle, smallPuzzle } from './game/testing';
 import { TIER_IDS } from './engine/tiers';
 import type { PuzzleLoader } from './game/loader';
-import { createStore } from './game/storage';
-import { createGame } from './game/game';
-
-const mountApp = (props: Record<string, unknown>) =>
-  mount(App, { props: { store: createStore(memoryBackend()), ...props } as never });
 
 const stubLoader = (): PuzzleLoader & { calls: string[] } => {
   const calls: string[] = [];
@@ -64,14 +59,14 @@ describe('App', () => {
     const loader = stubLoader();
     const wrapper = mountApp({ loader });
     await flushPromises();
-    await wrapper.find('[data-hit][data-cell="5"][data-dir="0"]').trigger('click');
+    await hit(wrapper, 5).trigger('click');
     await wrapper.findAll('[data-value]')[2]!.trigger('click');
     await flushPromises();
     expect(loader.calls).toEqual(['easy', 'hard']);
     await wrapper.findAll('[data-value]')[0]!.trigger('click');
     await flushPromises();
     expect(loader.calls).toEqual(['easy', 'hard']);
-    expect(wrapper.find('[data-art] [data-cell="5"] [data-arm][data-dir="0"]').attributes('data-state')).toBe('pipe');
+    expect(armsOf(wrapper, 5)[0]).toBe('pipe');
   });
 
   it('renders a real generated puzzle', async () => {

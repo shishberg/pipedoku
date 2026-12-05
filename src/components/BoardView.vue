@@ -9,7 +9,7 @@ import CellView, { type CellFlag } from './CellView.vue';
 import HatchPattern from './HatchPattern.vue';
 import TileMenu from './TileMenu.vue';
 import WallPreview from './WallPreview.vue';
-import type { WinView } from '../game/water';
+import type { WinView } from './water';
 import { CELL, cellOrigin, cellTransform, wrapCopies } from './boardGeometry';
 import { keyShortcuts, onCellKeydown } from './cellKeys';
 import { useGridFocus } from './gridFocus';

@@ -1,30 +1,44 @@
 import { computed, shallowReactive, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/puzzle';
+import type { Walls } from '../engine/board';
 import { localDateString } from '../engine/daily';
 import { TIER_IDS, type TierId } from '../engine/tiers';
-import type { Walls } from '../engine/board';
 import { createGame, type Game } from './game';
-import { browserStore, type Store } from './storage';
+import { browserStore, type Progress, type Store } from './storage';
 import type { PuzzleLoader } from './loader';
 import { decodeShare, encodeShare, type ShareOrigin } from './share';
 
+/** What is on screen: the daily game of the selected tier, or a game opened from a share link. */
+export type View =
+  | {
+      kind: 'daily';
+      /** The tier. */
+      key: TierId;
+      origin: ShareOrigin;
+      /** Null while the puzzle loads or after it failed. */
+      game: Game | null;
+      failed: boolean;
+    }
+  | {
+      kind: 'shared';
+      /** Differs for every link opened, including a second link to the same puzzle. */
+      key: string;
+      origin: ShareOrigin;
+      game: Game;
+      /** The share code of the starting puzzle. */
+      code: string;
+    };
+
 export interface Session {
+  /** The selected tier. In shared mode it is the tier that `select` returns to. */
   readonly tier: TierId;
-  /** The game on screen: the shared game in shared mode, otherwise the selected tier's game, or null while it loads or after it failed. */
-  readonly current: Game | null;
-  /** Set while a puzzle opened from a share link is on screen. `code` is the share code of its starting puzzle. */
-  readonly shared: { readonly origin: ShareOrigin; readonly code: string } | null;
-  /** Where the current puzzle comes from: the shared link's origin, or the selected tier and today's date. */
-  readonly origin: ShareOrigin;
-  /** Changes whenever the screen shows a different game, including a newly opened link to the same puzzle. */
-  readonly viewKey: string;
-  readonly failed: boolean;
+  readonly view: View;
   /** Tiers whose puzzle has been solved today. */
   readonly solvedTiers: readonly TierId[];
   /** Shows the daily game of `tier` and leaves shared mode. */
   select(tier: TierId): void;
-  /** Opens a puzzle from a share code in shared mode. Returns false, and changes nothing, when the code does not decode. */
-  openShared(code: string): boolean;
+  /** Opens a puzzle from a share code in shared mode and returns the code of its starting puzzle. Returns null, and changes nothing, when the code does not decode. */
+  openShared(code: string): string | null;
   /** Re-checks the date: if the day changed, calls the new-day callback (which reloads the page) and loads nothing. */
   refresh(): void;
 }
@@ -42,90 +56,87 @@ export function createSession(
   onNewDay: () => void = () => window.location.reload(),
 ): Session {
   const tier = shallowRef<TierId>(store.lastTier() ?? 'easy');
-  const games = shallowReactive(new Map<TierId, Game>());
-  const failures = shallowReactive(new Set<TierId>());
+  /** A tier absent from the map is loading or not yet asked for. */
+  const loads = shallowReactive(new Map<TierId, Game | 'failed'>());
+  const solvedToday = shallowReactive(new Set<TierId>());
   const day = today();
-  const shared = shallowRef<{ game: Game; origin: ShareOrigin; code: string; id: number } | null>(null);
+  const shared = shallowRef<Extract<View, { kind: 'shared' }> | null>(null);
   let sharedCount = 0;
 
-  function adopt(t: TierId, date: string, puzzle: Puzzle, board?: Walls, solved?: boolean): void {
-    const game = createGame(puzzle, {
-      board,
-      solved,
-      onChange: (state) => store.save(date, t, { puzzle, walls: state.board, solved: state.solved }),
-    });
-    games.set(t, game);
-    if (board === undefined) store.save(date, t, { puzzle, walls: game.board, solved: game.solved });
+  /** Creates a game on `board` and calls `save` with it at the start and after every change. */
+  function play(puzzle: Puzzle, board: Walls | undefined, save: (game: Game) => void): Game {
+    const game: Game = createGame(puzzle, { board, onChange: () => save(game) });
+    save(game);
+    return game;
   }
 
-  /** Restores every tier saved for `date`, so the solved marks show before those tiers are opened. */
-  function restore(date: string): void {
-    store.prune(date);
+  /** `solvedToday` keeps a tier's check after the board is reset, so the stored `solved` flag says "solved at some point today". */
+  function adopt(t: TierId, puzzle: Puzzle, saved: Progress | null): void {
+    if (saved?.solved) solvedToday.add(t);
+    loads.set(
+      t,
+      play(puzzle, saved?.walls, (game) => {
+        if (game.locked) solvedToday.add(t);
+        store.save(day, t, { puzzle, walls: game.board, solved: solvedToday.has(t) });
+      }),
+    );
+  }
+
+  /** Restores every tier saved for today, so the solved marks show before those tiers are opened. */
+  function restore(): void {
+    store.prune(day);
     for (const t of TIER_IDS) {
-      const saved = store.load(date, t);
-      if (saved !== null) adopt(t, date, saved.puzzle, saved.walls, saved.solved);
+      const saved = store.load(day, t);
+      if (saved !== null) adopt(t, saved.puzzle, saved);
     }
   }
-  restore(day);
+  restore();
 
-  const current = computed(() => (shared.value ? shared.value.game : (games.get(tier.value) ?? null)));
-  const failed = computed(() => failures.has(tier.value));
-  const solvedTiers = computed(() => TIER_IDS.filter((t) => games.get(t)?.solved));
+  const view = computed<View>(() => {
+    if (shared.value) return shared.value;
+    const load = loads.get(tier.value);
+    return { kind: 'daily', key: tier.value, origin: { tier: tier.value, date: day }, game: typeof load === 'object' ? load : null, failed: load === 'failed' };
+  });
+  const solvedTiers = computed(() => TIER_IDS.filter((t) => solvedToday.has(t)));
+
+  const hasGame = (t: TierId): boolean => typeof loads.get(t) === 'object';
 
   function select(next: TierId): void {
     store.setLastTier(next);
     if (today() !== day) return onNewDay();
     shared.value = null;
     tier.value = next;
-    failures.delete(next);
-    if (games.has(next)) return;
+    if (loads.get(next) === 'failed') loads.delete(next);
+    if (loads.has(next)) return;
     loader.load(next, day).then(
       (puzzle) => {
-        if (!games.has(next)) adopt(next, day, puzzle);
+        if (!hasGame(next)) adopt(next, puzzle, null);
       },
       (e: unknown) => {
-        failures.add(next);
+        if (!hasGame(next)) loads.set(next, 'failed');
         console.error(e);
       },
     );
   }
 
   /** A start link with the same puzzle and origin as the saved slot resumes that progress. A link with walls replaces it with those walls. Another puzzle replaces the slot. */
-  function openShared(code: string): boolean {
+  function openShared(code: string): string | null {
     const link = decodeShare(code);
-    if (link === null) return false;
+    if (link === null) return null;
     const { puzzle, origin } = link;
     const startCode = encodeShare({ puzzle, origin });
-    const saved = store.loadSharedFor(startCode, puzzle);
-    const game = createGame(puzzle, {
-      board: link.walls ?? saved?.walls,
-      // A link's board is judged by the game itself. Only a resumed slot keeps its solved flag.
-      solved: link.walls === null ? (saved?.solved ?? false) : false,
-      onChange: (state) => store.saveShared({ puzzle, origin, walls: state.board, solved: state.solved }),
-    });
-    store.saveShared({ puzzle, origin, walls: game.board, solved: game.solved });
-    shared.value = { game, origin, code: startCode, id: ++sharedCount };
-    return true;
+    const saved = store.loadShared(startCode, puzzle);
+    const game = play(puzzle, link.walls ?? saved?.walls, (g) => store.saveShared(startCode, { walls: g.board, solved: g.locked }));
+    shared.value = { kind: 'shared', key: `shared:${++sharedCount}`, origin, game, code: startCode };
+    return startCode;
   }
 
   return {
     get tier() {
       return tier.value;
     },
-    get current() {
-      return current.value;
-    },
-    get shared() {
-      return shared.value ? { origin: shared.value.origin, code: shared.value.code } : null;
-    },
-    get origin() {
-      return shared.value ? shared.value.origin : { tier: tier.value, date: day };
-    },
-    get viewKey() {
-      return shared.value ? `shared:${shared.value.id}` : tier.value;
-    },
-    get failed() {
-      return failed.value;
+    get view() {
+      return view.value;
     },
     get solvedTiers() {
       return solvedTiers.value;

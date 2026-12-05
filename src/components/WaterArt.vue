@@ -9,7 +9,7 @@
  */
 import { computed } from 'vue';
 import { DIRS, hasArm, tileClass, type Tile } from '../engine/tiles';
-import type { CellWin } from '../game/water';
+import type { CellWin } from './water';
 import { armStart, ELBOW_HALVES, elbowPath, elbowTurns, OVERRUN, STUB_WATER_END, turn } from './tileGeometry';
 
 const props = defineProps<{ tile: Tile; win: CellWin }>();

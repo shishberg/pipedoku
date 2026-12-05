@@ -43,7 +43,7 @@ describe('encodeShare and decodeShare', () => {
   it('round-trips a solved board', () => {
     const game = createGame(puzzle);
     solve(game);
-    expect(game.solved).toBe(true);
+    expect(game.locked).toBe(true);
     expect(decodeShare(encodeShare({ puzzle, walls: game.board, origin }))?.walls).toEqual(game.board);
   });
 

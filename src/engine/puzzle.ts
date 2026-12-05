@@ -8,6 +8,10 @@ export interface Grid {
   tiles: readonly Tile[];
 }
 
+/** The grid sizes a puzzle may have, in a share link and in a saved game. */
+export const MIN_SIZE = 4;
+export const MAX_SIZE = 12;
+
 export interface Puzzle extends Grid {
   tier: TierId;
   tiles: Tile[];

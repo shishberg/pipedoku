@@ -1,19 +1,11 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from './App.vue';
+import { armsOf, hit, mountApp } from './appTesting';
 import { fixturePuzzle, memoryBackend, smallPuzzle, solve, withoutSolution } from './game/testing';
 import { createGame } from './game/game';
 import type { PuzzleLoader } from './game/loader';
 import { codeFromHash, decodeShare, encodeShare, type ShareOrigin } from './game/share';
 import { createStore } from './game/storage';
-
-const mounted: { unmount(): void }[] = [];
-const mountApp = (props: Record<string, unknown>) => {
-  const wrapper = mount(App, { props: { store: createStore(memoryBackend()), ...props } as never });
-  mounted.push(wrapper);
-  return wrapper;
-};
-type Wrapper = ReturnType<typeof mountApp>;
 
 const origin: ShareOrigin = { tier: 'medium', date: '2026-11-21' };
 const puzzle = fixturePuzzle('medium', 'app-share');
@@ -31,8 +23,8 @@ const daily = fixturePuzzle('easy', 'app-share-daily');
 const loader = (): PuzzleLoader => ({ load: async (tier) => (tier === 'easy' ? daily : { ...smallPuzzle(), tier }) });
 
 const at = (hash: string) => window.history.replaceState(null, '', `/pipedoku/${hash}`);
-const label = (w: Wrapper) => w.find('[data-shared-label]');
-const pressed = (w: Wrapper) => w.findAll('[data-value]').map((t) => t.attributes('aria-pressed'));
+const label = (w: VueWrapper) => w.find('[data-shared-label]');
+const pressed = (w: VueWrapper) => w.findAll('[data-value]').map((t) => t.attributes('aria-pressed'));
 const setClipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
 const urlOf = (call: unknown): string => {
   const url = call as string;
@@ -40,7 +32,6 @@ const urlOf = (call: unknown): string => {
 };
 
 afterEach(() => {
-  for (const w of mounted.splice(0)) w.unmount();
   at('');
   setClipboard(undefined);
 });
@@ -104,7 +95,7 @@ describe('opening a link', () => {
     const wrapper = mountApp({ loader: loader() });
     await flushPromises();
     expect(codeFromHash(window.location.hash)).toBe(startCode);
-    expect(wrapper.find(`[data-art] [data-cell="${open}"] [data-arm][data-dir="0"]`).attributes('data-state')).toBe('pipe');
+    expect(armsOf(wrapper, open)[0]).toBe('pipe');
   });
 
   it('ignores and clears an address that is not a valid link', async () => {
@@ -202,7 +193,7 @@ describe('opening a link', () => {
 });
 
 describe('copying a link', () => {
-  const copyWith = async (wrapper: Wrapper, index: number) => {
+  const copyWith = async (wrapper: VueWrapper, index: number) => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });
     await wrapper.find('[data-share]').trigger('click');
@@ -215,7 +206,7 @@ describe('copying a link', () => {
     const wrapper = mountApp({ loader: loader(), today: () => '2026-11-16' });
     await flushPromises();
     const cell = daily.givens.findIndex((g) => g === null);
-    await wrapper.find(`[data-hit][data-cell="${cell}"][data-dir="0"]`).trigger('click');
+    await hit(wrapper, cell).trigger('click');
     const writeText = await copyWith(wrapper, 0);
     const url = writeText.mock.calls[0]![0] as string;
     expect(url.startsWith(`${window.location.origin}${window.location.pathname}#`)).toBe(true);
@@ -229,7 +220,7 @@ describe('copying a link', () => {
     const wrapper = mountApp({ loader: loader(), today: () => '2026-11-16' });
     await flushPromises();
     const cell = daily.givens.findIndex((g) => g === null);
-    await wrapper.find(`[data-hit][data-cell="${cell}"][data-dir="0"]`).trigger('click');
+    await hit(wrapper, cell).trigger('click');
     const writeText = await copyWith(wrapper, 1);
     const decoded = decodeShare(urlOf(writeText.mock.calls[0]![0]))!;
     const expected = createGame(daily);

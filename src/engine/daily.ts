@@ -42,6 +42,12 @@ export function localDateString(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** The year, month (1 to 12) and day of a `YYYY-MM-DD` string, or null when it is not in that form. */
+export function parseLocalDate(date: string): [year: number, month: number, day: number] | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return m && [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
 export function generateDaily(date: string, tier: TierId): Generated {
   return generate(versionFor(date), tier, dailySeed(date, tier));
 }

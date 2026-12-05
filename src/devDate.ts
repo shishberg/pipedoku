@@ -1,4 +1,4 @@
-import { localDateString } from './engine/daily';
+import { localDateString, parseLocalDate } from './engine/daily';
 
 /**
  * Development only: plays the daily puzzles of the date in `?date=YYYY-MM-DD`, with a small control to change it.
@@ -7,15 +7,15 @@ import { localDateString } from './engine/daily';
 export function devDate(): () => string {
   const params = new URLSearchParams(location.search);
   const fromUrl = params.get('date');
-  const date = fromUrl && /^\d{4}-\d{2}-\d{2}$/.test(fromUrl) ? fromUrl : localDateString(new Date());
+  const date = fromUrl && parseLocalDate(fromUrl) ? fromUrl : localDateString(new Date());
 
   const go = (next: string) => {
     params.set('date', next);
     location.search = params.toString();
   };
   const shift = (days: number) => {
-    const [y, m, d] = date.split('-').map(Number);
-    go(localDateString(new Date(y!, m! - 1, d! + days)));
+    const [y, m, d] = parseLocalDate(date)!;
+    go(localDateString(new Date(y, m - 1, d + days)));
   };
 
   const bar = document.createElement('div');

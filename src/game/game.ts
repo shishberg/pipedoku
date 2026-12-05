@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef } from 'vue';
+import { computed, shallowRef } from 'vue';
 import type { Puzzle } from '../engine/puzzle';
 import { canPlaceOn, cellArms, initialBoard, nextWall, tileWalls, wallIndex, type ArmQuad, type Wall, type Walls } from '../engine/board';
 import { validate, type Validation } from '../engine/validate';
@@ -37,8 +37,6 @@ export interface Game {
   readonly puzzle: Puzzle;
   readonly board: Walls;
   readonly validation: Validation;
-  /** True once the puzzle has been solved today. Stays true after a reset. */
-  readonly solved: boolean;
   /** True while the board is a solution: no edits are accepted until `reset`. */
   readonly locked: boolean;
   /** The tile each cell shows, or null while it still has a ghost wall. */
@@ -72,9 +70,8 @@ export interface Game {
 
 export interface GameOptions {
   board?: Walls;
-  solved?: boolean;
-  /** Called after every change to the board or the solved flag. */
-  onChange?: (state: { board: Walls; solved: boolean }) => void;
+  /** Called with the new board after every change to it. */
+  onChange?: (board: Walls) => void;
 }
 
 /**
@@ -83,21 +80,17 @@ export interface GameOptions {
  */
 export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
   const board = shallowRef<Walls>(options.board ?? initialBoard(puzzle));
-  const solved = ref(options.solved ?? false);
   const validation = computed(() => validate(puzzle, board.value));
   const locked = computed(() => validation.value.solved);
   const listeners = new Set<(cell: number) => void>();
   const past = shallowRef<readonly Walls[]>([]);
   const future = shallowRef<readonly Walls[]>([]);
-  if (locked.value) solved.value = true;
 
-  /** Swaps in `next` and saves it. Returns true if the board is now solved, after marking `solved`. */
+  /** Swaps in `next` and saves it. Returns true if the board is now solved. */
   function commit(next: Walls): boolean {
     board.value = next;
-    const nowSolved = locked.value;
-    if (nowSolved) solved.value = true;
-    options.onChange?.({ board: next, solved: solved.value });
-    return nowSolved;
+    options.onChange?.(next);
+    return locked.value;
   }
 
   /** Saves `prev` as an undo step and drops any redo steps. */
@@ -106,13 +99,17 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     future.value = [];
   }
 
+  /** Records an undo step and commits `next`, unless it equals the board. Returns true if the board is now solved. */
+  function apply(next: Walls): boolean {
+    const prev = board.value;
+    if (next === prev || next.every((w, i) => w === prev[i])) return false;
+    record(prev);
+    return commit(next);
+  }
+
   function edit(cell: number, change: (b: Walls) => Walls): void {
     if (locked.value) return;
-    const prev = board.value;
-    const next = change(prev);
-    if (next === prev) return;
-    record(prev);
-    if (commit(next)) for (const l of [...listeners]) l(cell);
+    if (apply(change(board.value))) for (const l of [...listeners]) l(cell);
   }
 
   /** Undo and redo restore a board; they are not new solves, so listeners are not told. */
@@ -136,9 +133,6 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     get tiles() {
       return validation.value.tiles;
     },
-    get solved() {
-      return solved.value;
-    },
     get locked() {
       return locked.value;
     },
@@ -150,13 +144,7 @@ export function createGame(puzzle: Puzzle, options: GameOptions = {}): Game {
     placeTile: (cell, tile) => edit(cell, (b) => placeTile(puzzle, b, cell, tile)),
     clearCell: (cell) => edit(cell, (b) => clearCell(puzzle, b, cell)),
     canClear: (cell) => !locked.value && clearCell(puzzle, board.value, cell) !== board.value,
-    reset() {
-      const next = initialBoard(puzzle);
-      const prev = board.value;
-      if (next.every((w, i) => w === prev[i])) return;
-      record(prev);
-      commit(next);
-    },
+    reset: () => void apply(initialBoard(puzzle)),
     undo: () => move(past, future),
     redo: () => move(future, past),
     get canUndo() {

@@ -1,5 +1,6 @@
+import { parseLocalDate } from '../engine/daily';
 import { givensAgree, initialBoard, type Wall, type Walls } from '../engine/board';
-import type { Puzzle } from '../engine/puzzle';
+import { MAX_SIZE, MIN_SIZE, type Puzzle } from '../engine/puzzle';
 import { TIER_IDS, type TierId } from '../engine/tiers';
 import type { Tile } from '../engine/tiles';
 
@@ -35,54 +36,29 @@ export interface Shared {
 }
 
 const VERSION = 1;
-/** The grid sizes a puzzle may have, here and in a saved game. */
-export const MIN_SIZE = 4;
-export const MAX_SIZE = 12;
 const HAS_WALLS = 0x80;
 const HEADER = 7;
 const EPOCH_MS = 0;
 const MAX_DAYS = 0xfffe;
 const DAY_MS = 86_400_000;
 const WALL_STATES: readonly Wall[] = ['ghost', 'pipe', 'none'];
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 /** Fixed codes for the origin tier. They are stored in links, so they must never be renumbered when `TIER_IDS` changes. */
 const TIER_CODES: readonly TierId[] = ['easy', 'medium', 'hard', 'expert'];
 
-function toBase64Url(bytes: readonly number[]): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const n = (bytes[i]! << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
-    const chars = Math.min(4, bytes.length - i + 1);
-    for (let c = 0; c < chars; c++) out += ALPHABET[(n >> (18 - 6 * c)) & 63];
-  }
-  return out;
-}
+const toBase64Url = (bytes: readonly number[]): string =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 /** Null for a character outside the alphabet or a length no byte string encodes to. */
 function fromBase64Url(code: string): number[] | null {
-  if (code.length % 4 === 1) return null;
-  const bytes: number[] = [];
-  let acc = 0;
-  let bits = 0;
-  for (const ch of code) {
-    const v = ALPHABET.indexOf(ch);
-    if (v < 0) return null;
-    acc = (acc << 6) | v;
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      bytes.push((acc >> bits) & 255);
-      acc &= (1 << bits) - 1;
-    }
-  }
-  return bytes;
+  if (!/^[A-Za-z0-9_-]*$/.test(code) || code.length % 4 === 1) return null;
+  return Array.from(atob(code.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 }
 
 /** Days since 1970-01-01, clamped to what two bytes hold. An unreadable date counts as day 0. */
 function dayNumber(date: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  if (m === null) return 0;
-  const days = Math.floor((Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) - EPOCH_MS) / DAY_MS);
+  const ymd = parseLocalDate(date);
+  if (ymd === null) return 0;
+  const days = Math.floor((Date.UTC(ymd[0], ymd[1] - 1, ymd[2]) - EPOCH_MS) / DAY_MS);
   return Number.isNaN(days) ? 0 : Math.max(0, Math.min(MAX_DAYS, days));
 }
 
@@ -195,8 +171,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 /** "2026-11-21" as "21 Nov 2026". */
 export function formatShareDate(date: string): string {
-  const [y, m, d] = date.split('-').map(Number);
-  return `${d} ${MONTHS[m! - 1]} ${y}`;
+  const parts = parseLocalDate(date);
+  if (parts === null) return date;
+  const [y, m, d] = parts;
+  return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
 /** The link to a share code: the page's own address with the code as the hash, so a static host never sees it. */

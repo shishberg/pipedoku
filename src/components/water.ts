@@ -1,7 +1,6 @@
 import { neighbourTable } from '../engine/model';
 import { DIRS, hasArm, opposite, type Dir, type Tile } from '../engine/tiles';
 
-
 export interface Wave {
   /** Pipe distance from the start for each cell, or -1 for a cell without pipes. */
   dist: number[];
@@ -10,7 +9,6 @@ export interface Wave {
   /** The largest distance. */
   max: number;
 }
-
 
 /** Wrapped Manhattan distance between two cells. */
 function gap(size: number, a: number, b: number): number {

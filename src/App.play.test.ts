@@ -1,6 +1,6 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { flushPromises, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import App from './App.vue';
+import { armsOf, hit, mountApp } from './appTesting';
 import { hotbarOrder } from './engine/hotbarOrder';
 import { TOUCH_LIFT } from './components/placement';
 import { canPlace, neighbourCell } from './engine/board';
@@ -17,22 +17,15 @@ const frees = open.filter((c) => ([0, 1, 2, 3] as const).every((d) => puzzle.giv
 const DAY = localDateString(new Date(2030, 0, 2));
 const today = () => DAY;
 
-const mounted: VueWrapper[] = [];
 const start = async (store: Store = createStore(memoryBackend())) => {
-  const wrapper = mount(App, { props: { loader: { load: async () => puzzle }, store, today }, attachTo: document.body });
-  mounted.push(wrapper);
+  const wrapper = mountApp({ loader: { load: async () => puzzle }, store, today });
   await flushPromises();
   return { wrapper, store };
 };
 const slot = (w: VueWrapper, i: number) => w.find(`[data-slot="${i}"]`);
-const hit = (w: VueWrapper, cell: number, dir = 0) => w.find(`[data-hit][data-cell="${cell}"][data-dir="${dir}"]`);
-const armsOf = (w: VueWrapper, cell: number) =>
-  w.findAll(`[data-art] [data-cell="${cell}"] [data-arm]`).map((a) => a.attributes('data-state'));
 const ghosts = ['ghost', 'ghost', 'ghost', 'ghost'];
 
 afterEach(() => {
-  for (const w of mounted.splice(0)) w.unmount();
-  document.body.innerHTML = '';
   vi.useRealTimers();
 });
 
@@ -116,7 +109,7 @@ describe('persistence', () => {
     await hit(first.wrapper, frees[0]!).trigger('click');
     first.wrapper.unmount();
     const load = vi.fn(async () => puzzle);
-    const wrapper = mount(App, { props: { loader: { load }, store, today }, attachTo: document.body });
+    const wrapper = mountApp({ loader: { load }, store, today });
     await flushPromises();
     expect(load).not.toHaveBeenCalled();
     expect(armsOf(wrapper, frees[0]!)).toEqual(['pipe', 'ghost', 'ghost', 'ghost']);
@@ -424,11 +417,7 @@ describe('undo and redo', () => {
   });
 
   it('is disabled while no game has loaded', () => {
-    const wrapper = mount(App, {
-      props: { loader: { load: () => new Promise(() => undefined) }, store: createStore(memoryBackend()), today },
-      attachTo: document.body,
-    });
-    mounted.push(wrapper);
+    const wrapper = mountApp({ loader: { load: () => new Promise(() => undefined) }, today });
     expect(undo(wrapper).attributes('aria-disabled')).toBe('true');
     expect(redo(wrapper).attributes('aria-disabled')).toBe('true');
   });

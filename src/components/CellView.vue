@@ -2,7 +2,7 @@
 /** One cell's artwork in a 100x100 box. Purely visual: the board draws the hit zones above it. */
 import { computed } from 'vue';
 import { DIRS, type Dir, type Tile } from '../engine/tiles';
-import type { CellWin } from '../game/water';
+import type { CellWin } from './water';
 import { pipeMask, type ArmQuad, type Wall } from '../engine/board';
 import DraftArt from './DraftArt.vue';
 import { wallMark } from './sketch';

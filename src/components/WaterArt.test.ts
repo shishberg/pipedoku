@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import type { CellWin } from '../game/water';
+import type { CellWin } from './water';
 import WaterArt from './WaterArt.vue';
 import { OVERRUN } from './tileGeometry';
 

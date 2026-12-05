@@ -27,38 +27,29 @@ session.select(session.tier);
 
 /** The address holds the start code of a shared puzzle, so a reload resumes the saved progress instead of reapplying a link's walls. */
 const setAddress = (hash: string): void => window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}${hash}`);
-function openAddress(): void {
-  const code = codeFromHash(window.location.hash);
-  if (code === '') return;
-  if (session.openShared(code)) setAddress(`#${session.shared!.code}`);
-  else setAddress('');
+/** Opens the address's link, or returns from a shared puzzle to the daily one when the address has none or an invalid one (Back, or a bad paste). */
+function followAddress(): void {
+  const raw = codeFromHash(window.location.hash);
+  const code = raw === '' ? null : session.openShared(raw);
+  if (code === null && session.view.kind === 'shared') session.select(session.tier);
+  setAddress(code === null ? '' : `#${code}`);
 }
-openAddress();
-
-/** The address changed while the page was open. A link opens, and an empty or invalid hash (Back, or a bad paste) leaves a shared puzzle for the daily one. */
-function onHashChange(): void {
-  const code = codeFromHash(window.location.hash);
-  if (code !== '' && session.openShared(code)) {
-    setAddress(`#${session.shared!.code}`);
-    return;
-  }
-  setAddress('');
-  if (session.shared) session.select(session.tier);
-}
+followAddress();
 
 const buildLink = (kind: ShareKind): string => {
-  const game = session.current!;
-  const code = encodeShare({ puzzle: game.puzzle, walls: kind === 'current' ? game.board : null, origin: session.origin });
+  const { game, origin } = session.view;
+  const code = encodeShare({ puzzle: game!.puzzle, walls: kind === 'current' ? game!.board : null, origin });
   return shareUrl(code, window.location);
 };
 const sharedLabel = computed(() => {
-  const shared = session.shared;
-  return shared ? `Shared · ${LABELS[shared.origin.tier]} · ${formatShareDate(shared.origin.date)}` : null;
+  const { kind, origin } = session.view;
+  return kind === 'shared' ? `Shared · ${LABELS[origin.tier]} · ${formatShareDate(origin.date)}` : null;
 });
+const failed = computed(() => session.view.kind === 'daily' && session.view.failed);
 
 /** Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl+Y redo. Shift+arrow, the board's own key, is untouched. */
 const onKey = (e: KeyboardEvent): void => {
-  const game = session.current;
+  const game = session.view.game;
   if (!game || e.altKey || !(e.ctrlKey || e.metaKey)) return;
   // The typed letter wins on Latin layouts (AZERTY's Z is not on KeyZ); other layouts fall back to the physical key.
   const latin = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : null;
@@ -73,42 +64,38 @@ const onKey = (e: KeyboardEvent): void => {
   e.preventDefault();
 };
 
-/** The buttons stay focusable when idle (aria-disabled), so a click must check. */
-const onUndo = (): void => {
-  if (session.current?.canUndo) session.current.undo();
-};
-const onRedo = (): void => {
-  if (session.current?.canRedo) session.current.redo();
-};
-
 const onVisible = (): void => {
   if (document.visibilityState === 'visible') session.refresh();
 };
 onMounted(() => {
   document.addEventListener('visibilitychange', onVisible);
   document.addEventListener('keydown', onKey);
-  window.addEventListener('hashchange', onHashChange);
+  window.addEventListener('hashchange', followAddress);
 });
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', onVisible);
   document.removeEventListener('keydown', onKey);
-  window.removeEventListener('hashchange', onHashChange);
+  window.removeEventListener('hashchange', followAddress);
 });
 
-/** The view key (a tier, for a daily game) whose win is playing on screen: its tier's check mark waits for the celebration. */
-const celebrating = ref<string | null>(null);
+/** The tier whose win is playing on screen: its check mark waits for the celebration. */
+const celebrating = ref<TierId | null>(null);
 const checked = computed(() => session.solvedTiers.filter((t) => t !== celebrating.value));
 watch(
-  () => session.viewKey,
+  () => session.view.key,
   () => (celebrating.value = null),
 );
+const onSolved = (): void => {
+  const { kind, key } = session.view;
+  celebrating.value = kind === 'daily' ? key : null;
+};
 
 /** No tier is selected while a shared puzzle is on screen. Any tier button returns to that tier's daily puzzle. */
 const tier = computed<TierId | null>({
-  get: () => (session.shared ? null : session.tier),
+  get: () => (session.view.kind === 'shared' ? null : session.tier),
   set: (t) => {
     if (t === null) return;
-    if (session.shared) setAddress('');
+    if (session.view.kind === 'shared') setAddress('');
     session.select(t);
   },
 });
@@ -117,25 +104,25 @@ const tier = computed<TierId | null>({
 <template>
   <AppShell class="pipedoku" title="Pipedoku">
     <template #actions>
-      <IconButton label="Undo" data-undo :aria-disabled="session.current?.canUndo ? undefined : 'true'" @click="onUndo">
+      <IconButton label="Undo" data-undo :aria-disabled="session.view.game?.canUndo ? undefined : 'true'" @click="session.view.game?.undo()">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M9 14 4 9l5-5" />
           <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
         </svg>
       </IconButton>
-      <IconButton label="Redo" data-redo :aria-disabled="session.current?.canRedo ? undefined : 'true'" @click="onRedo">
+      <IconButton label="Redo" data-redo :aria-disabled="session.view.game?.canRedo ? undefined : 'true'" @click="session.view.game?.redo()">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m15 14 5-5-5-5" />
           <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
         </svg>
       </IconButton>
-      <ConfirmIconButton :key="session.viewKey" label="Reset board" armed-label="Confirm reset" data-reset @confirm="session.current?.reset()">
+      <ConfirmIconButton :key="session.view.key" label="Reset board" armed-label="Confirm reset" data-reset @confirm="session.view.game?.reset()">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M4 12a8 8 0 1 0 2.6-5.9" />
           <path d="M4 4.5v4.5h4.5" />
         </svg>
       </ConfirmIconButton>
-      <ShareMenu :key="session.viewKey" :disabled="!session.current" :build="buildLink" />
+      <ShareMenu :key="session.view.key" :disabled="!session.view.game" :build="buildLink" />
       <ThemeToggle />
     </template>
     <template #header>
@@ -143,15 +130,15 @@ const tier = computed<TierId | null>({
       <p v-if="sharedLabel" class="shared" data-shared-label>{{ sharedLabel }}</p>
     </template>
     <PlayArea
-      v-if="session.current"
-      :key="session.viewKey"
-      :game="session.current"
-      @solved="celebrating = session.viewKey"
+      v-if="session.view.game"
+      :key="session.view.key"
+      :game="session.view.game"
+      @solved="onSolved"
       @celebrate="celebrating = null"
     />
     <Stage v-else>
       <template #board>
-        <BoardFrame class="loading" :class="{ failed: session.failed }" data-loading />
+        <BoardFrame class="loading" :class="{ failed }" data-loading />
       </template>
     </Stage>
   </AppShell>

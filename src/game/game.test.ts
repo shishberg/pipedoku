@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fixturePuzzle, smallPuzzle, solve } from './testing';
 import type { Puzzle } from '../engine/puzzle';
-import { cellArms, initialBoard, wallIndex } from '../engine/board';
+import { cellArms, initialBoard, wallIndex, type Walls } from '../engine/board';
 import { createGame } from './game';
 
 const arms = (g: ReturnType<typeof createGame>, cell: number) => [...cellArms(g.puzzle, g.board, cell)];
@@ -157,13 +157,12 @@ describe('createGame', () => {
   describe('solving', () => {
     const puzzle = fixturePuzzle('easy', 'game-solve');
 
-    it('records solved, locks the board and tells listeners', () => {
+    it('locks the board and tells listeners', () => {
       const g = createGame(puzzle);
       let heard = 0;
       g.onSolved(() => heard++);
-      expect(g.solved).toBe(false);
+      expect(g.locked).toBe(false);
       solve(g);
-      expect(g.solved).toBe(true);
       expect(g.locked).toBe(true);
       expect(heard).toBe(1);
     });
@@ -188,30 +187,29 @@ describe('createGame', () => {
       expect(g.board).toBe(before);
     });
 
-    it('unlocks on reset but remembers it was solved', () => {
+    it('unlocks on reset', () => {
       const g = createGame(puzzle);
       solve(g);
       g.reset();
       expect(g.locked).toBe(false);
-      expect(g.solved).toBe(true);
       g.cycleWall(...freeWall(puzzle));
       expect(g.board).not.toEqual(initialBoard(puzzle));
     });
 
     it('reports every change to the saver, including reset', () => {
-      const states: boolean[] = [];
-      const g = createGame(puzzle, { onChange: (s) => states.push(s.solved) });
+      const boards: Walls[] = [];
+      const g = createGame(puzzle, { onChange: (b) => boards.push(b) });
       g.cycleWall(...freeWall(puzzle));
+      const edited = g.board;
       g.reset();
-      expect(states).toEqual([false, false]);
+      expect(boards).toEqual([edited, initialBoard(puzzle)]);
     });
 
-    it('starts locked and solved from a saved solved board', () => {
+    it('starts locked from a saved solved board', () => {
       const first = createGame(puzzle);
       solve(first);
-      const g = createGame(puzzle, { board: first.board, solved: true });
+      const g = createGame(puzzle, { board: first.board });
       expect(g.locked).toBe(true);
-      expect(g.solved).toBe(true);
     });
   });
 
@@ -305,7 +303,7 @@ describe('createGame', () => {
 
     it('reports undo and redo to the saver', () => {
       const boards: unknown[] = [];
-      const g = createGame(smallPuzzle(), { onChange: (s) => boards.push(s.board) });
+      const g = createGame(smallPuzzle(), { onChange: (b) => boards.push(b) });
       g.cycleWall(5, 0);
       const edited = g.board;
       g.undo();
@@ -336,19 +334,18 @@ describe('createGame', () => {
       g.undo();
       expect(g.board).toBe(solvedBoard);
       expect(g.locked).toBe(true);
-      expect(g.solved).toBe(true);
       expect(cells).toEqual([]);
     });
 
-    it('calls onChange with solved when undo lands on a solved board', () => {
-      const states: { solved: boolean }[] = [];
-      const h = createGame(puzzle, { onChange: (st) => states.push(st) });
+    it('calls onChange when undo lands on a solved board', () => {
+      const boards: Walls[] = [];
+      const h = createGame(puzzle, { onChange: (b) => boards.push(b) });
       solve(h);
       h.reset();
-      states.length = 0;
+      boards.length = 0;
       h.undo();
-      expect(states).toHaveLength(1);
-      expect(states[0]!.solved).toBe(true);
+      expect(boards).toHaveLength(1);
+      expect(h.locked).toBe(true);
     });
 
     it('does not redo while locked', () => {

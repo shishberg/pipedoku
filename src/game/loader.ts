@@ -2,13 +2,14 @@ import type { Puzzle } from '../engine/puzzle';
 import type { TierId } from '../engine/tiers';
 
 export interface LoadRequest {
-  id: number;
+  /** `tier:date`. At most one request per id is outstanding. */
+  id: string;
   tier: TierId;
   /** Local date, YYYY-MM-DD. */
   date: string;
 }
 
-export type LoadResponse = { id: number; puzzle: Puzzle } | { id: number; error: string };
+export type LoadResponse = { id: string; puzzle: Puzzle } | { id: string; error: string };
 
 /** The slice of `Worker` the loader uses, so tests can stub it. */
 export interface WorkerLike {
@@ -23,6 +24,7 @@ export interface PuzzleLoader {
 }
 
 interface Pending {
+  promise: Promise<Puzzle>;
   resolve(p: Puzzle): void;
   reject(e: Error): void;
 }
@@ -30,17 +32,12 @@ interface Pending {
 /** Talks to one lazily-spawned worker. Concurrent loads of the same tier and date share a request. */
 export function createPuzzleLoader(spawn: () => WorkerLike): PuzzleLoader {
   let worker: WorkerLike | null = null;
-  let nextId = 0;
-  const pending = new Map<number, Pending>();
-  const inFlight = new Map<string, Promise<Puzzle>>();
-  const keyById = new Map<number, string>();
+  const pending = new Map<string, Pending>();
 
-  function settle(id: number, f: (p: Pending) => void): void {
+  function settle(id: string, f: (p: Pending) => void): void {
     const p = pending.get(id);
     if (!p) return;
     pending.delete(id);
-    inFlight.delete(keyById.get(id)!);
-    keyById.delete(id);
     f(p);
   }
 
@@ -59,19 +56,18 @@ export function createPuzzleLoader(spawn: () => WorkerLike): PuzzleLoader {
 
   return {
     load(tier, date) {
-      const key = `${tier}:${date}`;
-      const existing = inFlight.get(key);
-      if (existing) return existing;
+      const id = `${tier}:${date}`;
+      const existing = pending.get(id);
+      if (existing) return existing.promise;
       let w: WorkerLike;
       try {
         w = worker ??= start();
       } catch (e) {
         return Promise.reject(e instanceof Error ? e : new Error(String(e)));
       }
-      const id = nextId++;
-      const promise = new Promise<Puzzle>((resolve, reject) => pending.set(id, { resolve, reject }));
-      inFlight.set(key, promise);
-      keyById.set(id, key);
+      let callbacks!: Pick<Pending, 'resolve' | 'reject'>;
+      const promise = new Promise<Puzzle>((resolve, reject) => (callbacks = { resolve, reject }));
+      pending.set(id, { promise, ...callbacks });
       w.postMessage({ id, tier, date });
       return promise;
     },
