@@ -1,9 +1,8 @@
-import type { Puzzle } from '../engine/generator';
+import type { Puzzle } from '../engine/puzzle';
 import { TIER_IDS, type TierId } from '../engine/tiers';
 import { getModel } from '../engine/model';
 import { DIRS, hasArm, opposite, rotate, type Tile } from '../engine/tiles';
-import { givensAgree, isWall, type Walls } from '../engine/board';
-import { validate } from '../engine/validate';
+import { givensAgree, isWall, wallsFit, type Walls } from '../engine/board';
 import { encodeShare, MAX_SIZE, MIN_SIZE, type ShareOrigin } from './share';
 
 export interface Saved {
@@ -58,7 +57,7 @@ const isTileSet = (tiles: readonly number[]): boolean =>
 
 /** True when `solution` fills every row and column with each tile once and the arms of neighbouring cells match, wrapping at the edges. */
 function isSolvedGrid(size: number, tiles: readonly Tile[], solution: readonly Tile[]): boolean {
-  const m = getModel(size, tiles);
+  const m = getModel({ size, tiles });
   if (!solution.every((t) => m.tileIndex[t]! >= 0)) return false;
   if (!m.lines.every((cells) => new Set(Array.from(cells, (c) => solution[c])).size === size)) return false;
   return solution.every((t, cell) => DIRS.every((d) => hasArm(t, d) === hasArm(solution[m.neighbour[cell * 4 + d]!]!, opposite(d))));
@@ -86,7 +85,7 @@ function parseSaved(raw: string, tier: TierId): Saved | null {
   const data: unknown = JSON.parse(raw);
   if (!isObject(data) || typeof data.solved !== 'boolean' || !Array.isArray(data.walls) || !data.walls.every(isWall)) return null;
   const puzzle = parsePuzzle(data.puzzle, tier);
-  if (puzzle === null || !validate(puzzle, data.walls).compatible) return null;
+  if (puzzle === null || !wallsFit(puzzle, data.walls)) return null;
   return { puzzle, walls: data.walls, solved: data.solved };
 }
 
@@ -129,7 +128,7 @@ export function createStore(backend: Backend | null): Store {
         try {
           const data: unknown = JSON.parse(raw);
           if (!isObject(data) || data.code !== code || typeof data.solved !== 'boolean') return null;
-          if (!Array.isArray(data.walls) || !data.walls.every(isWall) || !validate(puzzle, data.walls).compatible) return null;
+          if (!Array.isArray(data.walls) || !data.walls.every(isWall) || !wallsFit(puzzle, data.walls)) return null;
           return { walls: data.walls, solved: data.solved };
         } catch {
           return null;

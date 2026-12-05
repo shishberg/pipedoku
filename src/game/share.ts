@@ -1,5 +1,5 @@
-import { fixedWalls, givensAgree, type Wall, type Walls } from '../engine/board';
-import type { Puzzle } from '../engine/generator';
+import { givensAgree, initialBoard, type Wall, type Walls } from '../engine/board';
+import type { Puzzle } from '../engine/puzzle';
 import { TIER_IDS, type TierId } from '../engine/tiers';
 import type { Tile } from '../engine/tiles';
 
@@ -187,8 +187,8 @@ export function decodeShare(code: string): Shared | null {
 
   // Padding bits must be zero, so one puzzle has one code. This compares the walls as encoded, before givens overrule them.
   if (encodeShare({ puzzle, walls, origin }) !== code) return null;
-  const fixed = fixedWalls(puzzle);
-  return { puzzle, walls: walls && walls.map((w, i) => fixed[i] ?? w), origin };
+  const initial = initialBoard(puzzle);
+  return { puzzle, walls: walls && walls.map((w, i) => (initial[i] === 'ghost' ? w : initial[i]!)), origin };
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

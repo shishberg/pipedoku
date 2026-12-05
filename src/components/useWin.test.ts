@@ -2,8 +2,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { createGame } from '../game/game';
-import { generate } from '../engine/generator';
-import { solve } from '../game/testing';
+import { fixturePuzzle, solve } from '../game/testing';
 import { useWin } from './useWin';
 
 afterEach(() => vi.useRealTimers());
@@ -14,7 +13,7 @@ const host = (game: ReturnType<typeof createGame>, hooks: { onSolved(): void; on
 describe('useWin', () => {
   it('celebrates once the win has played', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const hooks = { onSolved: vi.fn(), onCelebrate: vi.fn() };
     host(game, hooks);
     solve(game);
@@ -26,7 +25,7 @@ describe('useWin', () => {
 
   it('still celebrates when unmounted mid-win, so the host stops waiting', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const hooks = { onSolved: vi.fn(), onCelebrate: vi.fn() };
     const wrapper = host(game, hooks);
     solve(game);
@@ -37,7 +36,7 @@ describe('useWin', () => {
   });
 
   it('does not celebrate on unmount when nothing is waiting', () => {
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const hooks = { onSolved: vi.fn(), onCelebrate: vi.fn() };
     host(game, hooks).unmount();
     expect(hooks.onCelebrate).not.toHaveBeenCalled();
@@ -45,7 +44,7 @@ describe('useWin', () => {
 
   it('shows the finished board without replaying the win when undo lands on a solved board', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const hooks = { onSolved: vi.fn(), onCelebrate: vi.fn() };
     const wrapper = host(game, hooks);
     solve(game);

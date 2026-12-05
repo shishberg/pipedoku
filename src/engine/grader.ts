@@ -1,4 +1,5 @@
 import { getModel, initialCandidates, lowestBitIndex, neighbourFit, type Model } from './model';
+import type { Grid } from './puzzle';
 import { popcount, type Tile } from './tiles';
 
 /**
@@ -14,9 +15,7 @@ export type RuleId = 'edge' | 'single' | 'hidden' | 'agree' | 'subset' | 'probe'
 
 export const RULE_ORDER: readonly RuleId[] = ['edge', 'single', 'hidden', 'agree', 'subset', 'probe'];
 
-export interface GradeInput {
-  size: number;
-  tiles: readonly Tile[];
+export interface GradeInput extends Grid {
   givens: readonly (Tile | null)[];
 }
 
@@ -187,14 +186,15 @@ const subset: Rule = (m, cands) => {
 
 const RULES: Record<Exclude<RuleId, 'probe'>, Rule> = { edge, single, hidden, agree, subset };
 
-/** Runs the given cheap rules to a fixpoint. Returns false on contradiction. */
-function settle(m: Model, cands: Uint16Array, rules: readonly Rule[]): boolean {
+/** Runs the rules to a fixpoint, always restarting from the first rule after progress. `onProgress` gets the index of each rule that made progress. Returns false on contradiction. */
+function settle(m: Model, cands: Uint16Array, rules: readonly Rule[], onProgress?: (index: number) => void): boolean {
   for (;;) {
     let progressed = false;
-    for (const rule of rules) {
-      const r = rule(m, cands);
+    for (let i = 0; i < rules.length; i++) {
+      const r = rules[i]!(m, cands);
       if (r === CONTRADICTION) return false;
       if (r > 0) {
+        onProgress?.(i);
         progressed = true;
         break;
       }
@@ -224,7 +224,7 @@ function makeProbe(basic: readonly Rule[]): Rule {
 
 /** Solves with only the allowed rules, never guessing. Always cheapest rule first. */
 export function grade(input: GradeInput, allowed: readonly RuleId[]): GradeResult {
-  const m = getModel(input.size, input.tiles);
+  const m = getModel(input);
   const cands = initialCandidates(m, input.givens);
   const rulesUsed: Partial<Record<RuleId, number>> = {};
   if (cands === null) return { solved: false, tiles: new Array<Tile | null>(m.cells).fill(null), rulesUsed };
@@ -235,20 +235,11 @@ export function grade(input: GradeInput, allowed: readonly RuleId[]): GradeResul
   });
   const ordered = RULE_ORDER.filter((r) => allowed.includes(r));
   const basic = ordered.filter((r): r is Exclude<RuleId, 'probe'> => r !== 'probe' && r !== 'subset').map((r) => RULES[r]);
-  const steps: [RuleId, Rule][] = ordered.map((id) => [id, id === 'probe' ? makeProbe(basic) : RULES[id]]);
-  for (;;) {
-    let progressed = false;
-    for (const [id, rule] of steps) {
-      const r = rule(m, cands);
-      if (r === CONTRADICTION) return report(false);
-      if (r > 0) {
-        rulesUsed[id] = (rulesUsed[id] ?? 0) + 1;
-        progressed = true;
-        break;
-      }
-    }
-    if (!progressed) break;
-  }
+  const rules = ordered.map((id) => (id === 'probe' ? makeProbe(basic) : RULES[id]));
+  const onProgress = (i: number): void => {
+    rulesUsed[ordered[i]!] = (rulesUsed[ordered[i]!] ?? 0) + 1;
+  };
+  if (!settle(m, cands, rules, onProgress)) return report(false);
   for (let i = 0; i < m.cells; i++) if (!isSingle(cands[i]!)) return report(false);
   return report(true);
 }

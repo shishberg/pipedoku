@@ -1,7 +1,7 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { TOUCH_LIFT } from '../src/components/placement';
 import { TIERS } from '../src/engine/tiers';
-import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, fitsAtStart, hotbarOrder, menuItem, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, touchDrag } from './helpers';
+import { armOf, board, cell, cellPoint, cellsFor, centre, fixedCount, fixedWallsOf, hit, fitsAtStart, hotbarOrder, menuItem, mouseDrag, neighbourOf, openCells, placeable, savedPuzzle, slot, softWalls, test, touchDrag } from './helpers';
 
 test.describe('desktop', () => {
   test.use({ viewport: { width: 1280, height: 1000 } });

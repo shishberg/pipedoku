@@ -1,4 +1,7 @@
-import type { Puzzle } from '../engine/generator';
+import { VERSIONS } from '../engine/daily';
+import { generate } from '../engine/generator';
+import type { DailyPuzzle, Puzzle } from '../engine/puzzle';
+import type { TierId } from '../engine/tiers';
 import type { Backend } from './storage';
 
 /** A small hand-made puzzle for tests: 4x4, the four L tiles, cell 0 is a given N+E elbow. */
@@ -7,6 +10,9 @@ export function smallPuzzle(): Puzzle {
   givens[0] = 3;
   return { tier: 'medium', size: 4, tiles: [3, 6, 9, 12], givens };
 }
+
+/** A generated puzzle for an arbitrary seed, from the first generator version. */
+export const fixturePuzzle = (tier: TierId, seed: string): DailyPuzzle => generate(VERSIONS[0]!, tier, seed).puzzle;
 
 /** An in-memory stand-in for `localStorage`. */
 export function memoryBackend(initial: Record<string, string> = {}): Backend & { data: Map<string, string> } {

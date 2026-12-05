@@ -1,6 +1,7 @@
+import { neighbourTable } from './model';
 import { allCells, dropIfSolved, givensOf, removeBest, REMOVAL_ORDERS, solves, type SearchContext } from './removal';
-import { E, N, S, W, hasArm, opposite, rotate, tileClass, type Dir, type Tile, type TileClass } from './tiles';
 import type { TierId } from './tiers';
+import { DIRS, E, N, S, W, hasArm, opposite, rotate, tileClass, type Dir, type Tile, type TileClass } from './tiles';
 
 /**
  * A rule the givens of a daily puzzle follow, so that the clues have a shape the player can see.
@@ -10,11 +11,9 @@ export interface Pattern {
   id: string;
   /** Extra givens this pattern may leave over the tier's cap. */
   capBonus: number;
-  /** Whether the pattern can work on a tile set with these tile classes. */
-  applies(classes: readonly TileClass[]): boolean;
-  /** The tiers the generator may use it on. Every tier when absent. */
-  tiers?: readonly TierId[];
-  /** Whether the givens follow the rule. */
+  /** Whether the pattern can work on a tile set with these tile classes, on this tier. */
+  applies(classes: readonly TileClass[], tier: TierId): boolean;
+  /** Whether the givens follow the rule. Specifies the pattern: `run` must return only sets that satisfy it. */
   holds(size: number, solution: readonly Tile[], givens: readonly (Tile | null)[]): boolean;
   /** Cells of a given set that follows the rule and that the grader solves, or null when the search found none. May leave more than `ctx.cap` givens. */
   run(ctx: SearchContext): number[] | null;
@@ -26,7 +25,6 @@ const givenCells = (givens: readonly (Tile | null)[]): number[] => givens.flatMa
 
 const DR = [-1, 0, 1, 0];
 const DC = [0, 1, 0, -1];
-const DIRS: readonly Dir[] = [0, 1, 2, 3];
 
 // Symmetry: the givens are a union of cell orbits. The tiles need not match.
 
@@ -47,6 +45,21 @@ const SYMMETRIES: Record<string, CellMap[]> = {
   d4: [ROT90, MIRROR_LR],
 };
 
+/** Connected components of the cells 0..n-1 joined by `links`, leaving out cells for which `member` is false. Each is ascending, and they are ordered by smallest member: the order feeds `rng.shuffle`, so it is part of the locked output. */
+function components(n: number, links: Iterable<readonly [number, number]>, member: (i: number) => boolean = always): number[][] {
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+  for (const [a, b] of links) parent[find(a)] = find(b);
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    if (!member(i)) continue;
+    const group = groups.get(find(i));
+    if (group) group.push(i);
+    else groups.set(find(i), [i]);
+  }
+  return [...groups.values()];
+}
+
 const imageOf = (map: CellMap, size: number, i: number): number => {
   const [r, c] = map(Math.floor(i / size), i % size, size);
   return r * size + c;
@@ -55,12 +68,7 @@ const imageOf = (map: CellMap, size: number, i: number): number => {
 /** The cell orbits of a symmetry pattern's group. */
 export function orbitsOf(id: string, size: number): number[][] {
   const maps = SYMMETRIES[id]!;
-  const parent = allCells(size);
-  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
-  for (const i of parent.keys()) for (const map of maps) parent[find(i)] = find(imageOf(map, size, i));
-  const orbits = new Map<number, number[]>();
-  for (const i of parent.keys()) orbits.set(find(i), [...(orbits.get(find(i)) ?? []), i]);
-  return [...orbits.values()];
+  return components(size * size, allCells(size).flatMap((i) => maps.map((map): [number, number] => [i, imageOf(map, size, i)])));
 }
 
 function symmetry(id: string): Pattern {
@@ -151,38 +159,32 @@ const BUILD_ATTEMPTS = 1500;
 const BUILT_SETS = 12;
 
 /** The next given from cell `i` in direction `d` without wrapping, or -1 at the board edge. */
-function nextGiven(size: number, has: ArrayLike<number>, i: number, d: Dir): number {
+function nextGiven(size: number, givens: readonly (Tile | null)[], i: number, d: Dir): number {
   for (let r = Math.floor(i / size) + DR[d]!, c = (i % size) + DC[d]!; r >= 0 && r < size && c >= 0 && c < size; r += DR[d]!, c += DC[d]!) {
-    if (has[r * size + c]) return r * size + c;
+    if (givens[r * size + c] !== null) return r * size + c;
   }
   return -1;
 }
 
-function closedHolds(size: number, solution: readonly Tile[], has: ArrayLike<number>): boolean {
+function closedHolds(size: number, solution: readonly Tile[], givens: readonly (Tile | null)[]): boolean {
   for (let i = 0; i < size * size; i++) {
-    if (!has[i]) continue;
-    for (const d of DIRS) if (hasArm(solution[i]!, d) !== (nextGiven(size, has, i, d) >= 0)) return false;
+    if (givens[i] === null) continue;
+    for (const d of DIRS) if (hasArm(solution[i]!, d) !== (nextGiven(size, givens, i, d) >= 0)) return false;
   }
   return true;
 }
 
-const maskOf = (givens: readonly (Tile | null)[]): Uint8Array => Uint8Array.from(givens, (g) => (g === null ? 0 : 1));
-const maskCells = (has: ArrayLike<number>): number[] => Array.from({ length: has.length }, (_, i) => i).filter((i) => has[i]);
-
 /** The pieces of a valid set: givens joined by the pipes between consecutive givens. */
-function closedPieces(size: number, solution: readonly Tile[], has: ArrayLike<number>): number[][] {
-  const parent = allCells(size);
-  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
+function closedPieces(size: number, solution: readonly Tile[], givens: readonly (Tile | null)[]): number[][] {
+  const links: [number, number][] = [];
   for (let i = 0; i < size * size; i++) {
-    if (!has[i]) continue;
+    if (givens[i] === null) continue;
     for (const d of [1, 2] as const) {
-      const j = hasArm(solution[i]!, d) ? nextGiven(size, has, i, d) : -1;
-      if (j >= 0) parent[find(i)] = find(j);
+      const j = hasArm(solution[i]!, d) ? nextGiven(size, givens, i, d) : -1;
+      if (j >= 0) links.push([i, j]);
     }
   }
-  const pieces = new Map<number, number[]>();
-  for (let i = 0; i < size * size; i++) if (has[i]) pieces.set(find(i), [...(pieces.get(find(i)) ?? []), i]);
-  return [...pieces.values()];
+  return components(size * size, links, (i) => givens[i] !== null);
 }
 
 /** Cells that can be in some valid set: drops cells with an arm whose ray reaches the board edge without passing a surviving cell with the opposite arm. */
@@ -207,14 +209,14 @@ function closedCandidates(size: number, solution: readonly Tile[]): Uint8Array {
 }
 
 /** Random valid sets: walk the cells in order with a state per row and column (no given yet, last given has an arm onward, closed). */
-function buildClosedSets(ctx: SearchContext, candidates: Uint8Array): Uint8Array[] {
+function buildClosedSets(ctx: SearchContext, candidates: Uint8Array): (Tile | null)[][] {
   const { size, solution, rng } = ctx;
-  const found: Uint8Array[] = [];
+  const found: (Tile | null)[][] = [];
   for (let attempt = 0; attempt < BUILD_ATTEMPTS && found.length < BUILT_SETS; attempt++) {
     const keep = attempt === 0 ? 1 : 1 - 0.3 * rng.next();
     const rowState = new Uint8Array(size);
     const colState = new Uint8Array(size);
-    const has = new Uint8Array(size * size);
+    const givens: (Tile | null)[] = new Array<Tile | null>(size * size).fill(null);
     let count = 0;
     for (let i = 0; i < size * size; i++) {
       if (!candidates[i]) continue;
@@ -226,12 +228,12 @@ function buildClosedSets(ctx: SearchContext, candidates: Uint8Array): Uint8Array
       if (!rowOk || !colOk || (keep < 1 && rng.next() > keep)) continue;
       rowState[r] = hasArm(t, 1) ? 1 : 2;
       colState[c] = hasArm(t, 2) ? 1 : 2;
-      has[i] = 1;
+      givens[i] = t;
       count++;
     }
-    if (count < ctx.minGivens || !closedHolds(size, solution, has)) continue;
-    if (found.some((f) => f.every((v, i) => v === has[i]))) continue;
-    if (solves(ctx, givensOf(solution, maskCells(has)))) found.push(has);
+    if (count < ctx.minGivens || !closedHolds(size, solution, givens)) continue;
+    if (found.some((f) => f.every((v, i) => v === givens[i]))) continue;
+    if (solves(ctx, givens)) found.push(givens);
   }
   return found;
 }
@@ -240,33 +242,31 @@ function buildClosedSets(ctx: SearchContext, candidates: Uint8Array): Uint8Array
 const isPassThrough = (t: Tile): boolean => hasArm(t, 0) === hasArm(t, 2) && hasArm(t, 1) === hasArm(t, 3);
 
 /** Greedy removal over whole pieces and pass-through single cells, regrouping after each sweep because a removal can split a piece. */
-function removeClosed(ctx: SearchContext, start: Uint8Array): number[] {
+function removeClosed(ctx: SearchContext, start: readonly (Tile | null)[]): number[] {
   const { size, solution } = ctx;
-  const has = start.slice();
-  const givens = givensOf(solution, maskCells(has));
+  const givens = start.slice();
   const failed = new Set<string>();
-  let count = has.reduce((a, b) => a + b, 0);
+  let count = givenCells(givens).length;
   for (let changed = true; changed; ) {
     changed = false;
-    const singles = allCells(size).filter((i) => has[i] && isPassThrough(solution[i]!)).map((i) => [i]);
-    for (const unit of ctx.rng.shuffle([...closedPieces(size, solution, has), ...singles])) {
+    const singles = allCells(size).filter((i) => givens[i] !== null && isPassThrough(solution[i]!)).map((i) => [i]);
+    for (const unit of ctx.rng.shuffle([...closedPieces(size, solution, givens), ...singles])) {
       const key = unit.join(',');
-      if (failed.has(key) || count - unit.length < ctx.minGivens || !unit.every((i) => has[i])) continue;
+      if (failed.has(key) || count - unit.length < ctx.minGivens || !unit.every((i) => givens[i] !== null)) continue;
       if (dropIfSolved(ctx, givens, unit)) {
-        for (const i of unit) has[i] = 0;
         count -= unit.length;
         changed = true;
       } else failed.add(key);
     }
   }
-  return maskCells(has);
+  return givenCells(givens);
 }
 
 const closedOutline: Pattern = {
   id: 'closed-outline',
   capBonus: 0,
   applies: always,
-  holds: (size, solution, givens) => closedHolds(size, solution, maskOf(givens)),
+  holds: closedHolds,
   run: (ctx) => {
     const candidates = closedCandidates(ctx.size, ctx.solution);
     const cells = allCells(ctx.size).filter((i) => candidates[i]);
@@ -289,18 +289,10 @@ const SUBSET_GRADES = 300;
 
 /** The solution's connected pipe networks, with wrapping. An empty tile is a network of one cell. */
 function networks(size: number, solution: readonly Tile[]): number[][] {
-  const parent = allCells(size);
-  const find = (x: number): number => (parent[x] === x ? x : (parent[x] = find(parent[x]!)));
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const i = r * size + c;
-      if (hasArm(solution[i]!, 1)) parent[find(i)] = find(r * size + ((c + 1) % size));
-      if (hasArm(solution[i]!, 2)) parent[find(i)] = find(((r + 1) % size) * size + c);
-    }
-  }
-  const groups = new Map<number, number[]>();
-  for (let i = 0; i < size * size; i++) groups.set(find(i), [...(groups.get(find(i)) ?? []), i]);
-  return [...groups.values()];
+  const neighbour = neighbourTable(size);
+  const links: [number, number][] = [];
+  for (let i = 0; i < size * size; i++) for (const d of [1, 2] as const) if (hasArm(solution[i]!, d)) links.push([i, neighbour[i * 4 + d]!]);
+  return components(size * size, links);
 }
 
 /** Tries random unions of networks with a total size in [minGivens, cap], the smallest first. */
@@ -333,10 +325,10 @@ const wholePipes: Pattern = {
   id: 'whole-pipes',
   capBonus: 3,
   applies: always,
-  holds: (size, solution, givens) =>
-    givenCells(givens).every((i) =>
-      DIRS.every((d) => !hasArm(solution[i]!, d) || isGiven(givens, ((Math.floor(i / size) + DR[d]! + size) % size) * size + ((i % size) + DC[d]! + size) % size)),
-    ),
+  holds: (size, solution, givens) => {
+    const neighbour = neighbourTable(size);
+    return givenCells(givens).every((i) => DIRS.every((d) => !hasArm(solution[i]!, d) || isGiven(givens, neighbour[i * 4 + d]!)));
+  },
   run: (ctx) => {
     const pieces = networks(ctx.size, ctx.solution).filter((p) => p.length <= ctx.cap);
     const result = removeBest(ctx, pieces.flat(), pieces);
@@ -352,7 +344,7 @@ const wholePipes: Pattern = {
  * Not used on easy: so few cells qualify that easy's minimum givens are almost never reached.
  */
 function radial(id: string, turns: number): Pattern {
-  const allowed = allowedCells(id, always, (n, solution, i) => {
+  return allowedCells(id, (_classes, tier) => tier !== 'easy', (n, solution, i) => {
     const lo = (n - 1) >> 1;
     const hi = n >> 1;
     const r = Math.floor(i / n);
@@ -365,31 +357,29 @@ function radial(id: string, turns: number): Pattern {
     const base = rowBand || colBand ? [E, N | E | S, E | W] : [E | S];
     return base.some((b) => rotate(b, k + turns) === t);
   });
-  return { ...allowed, tiers: ['medium', 'hard', 'expert'] };
 }
 
-export const PATTERNS: readonly Pattern[] = [
-  symmetry('rot180'),
-  symmetry('rot90'),
-  symmetry('mirror-lr'),
-  symmetry('mirror-diag'),
-  symmetry('mirror-both'),
-  symmetry('d4'),
-  regionPattern('frame', (r, c, n) => r === 0 || c === 0 || r === n - 1 || c === n - 1),
-  regionPattern('x', (r, c, n) => r === c || r + c === n - 1),
-  classPattern('colour-stub', ['stub'], true),
-  classPattern('colour-straight', ['straight'], true),
-  classPattern('colour-L', ['L'], true),
-  classPattern('colour-T', ['T'], true),
-  classPattern('colour-violet', ['empty', 'cross'], true),
-  classPattern('no-direction', ['empty', 'cross', 'straight'], false),
-  isolated('isolated', false),
-  isolated('isolated-diagonal', true),
-  closedOutline,
-  wholePipes,
-];
+export const PATTERNS = {
+  rot180: symmetry('rot180'),
+  rot90: symmetry('rot90'),
+  'mirror-lr': symmetry('mirror-lr'),
+  'mirror-diag': symmetry('mirror-diag'),
+  'mirror-both': symmetry('mirror-both'),
+  d4: symmetry('d4'),
+  frame: regionPattern('frame', (r, c, n) => r === 0 || c === 0 || r === n - 1 || c === n - 1),
+  x: regionPattern('x', (r, c, n) => r === c || r + c === n - 1),
+  'colour-stub': classPattern('colour-stub', ['stub'], true),
+  'colour-straight': classPattern('colour-straight', ['straight'], true),
+  'colour-L': classPattern('colour-L', ['L'], true),
+  'colour-T': classPattern('colour-T', ['T'], true),
+  'colour-violet': classPattern('colour-violet', ['empty', 'cross'], true),
+  'no-direction': classPattern('no-direction', ['empty', 'cross', 'straight'], false),
+  isolated: isolated('isolated', false),
+  'isolated-diagonal': isolated('isolated-diagonal', true),
+  'closed-outline': closedOutline,
+  'whole-pipes': wholePipes,
+  inward: radial('inward', 0),
+  outward: radial('outward', 2),
+} as const satisfies Record<string, Pattern>;
 
-/** Patterns v3 leaves out: their givens look like random scattering. */
-export const DROPPED_IN_V3: readonly string[] = ['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal'];
-
-export const PATTERNS_V3: readonly Pattern[] = [...PATTERNS.filter((p) => !DROPPED_IN_V3.includes(p.id)), radial('inward', 0), radial('outward', 2)];
+export type PatternId = keyof typeof PATTERNS;

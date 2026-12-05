@@ -21,7 +21,8 @@ export function rotate(t: Tile, steps = 1): Tile {
   return ((t << s) | (t >> (4 - s))) & 15;
 }
 
-export type TileClass = 'empty' | 'cross' | 'stub' | 'straight' | 'L' | 'T';
+export const TILE_CLASSES = ['empty', 'cross', 'stub', 'straight', 'L', 'T'] as const;
+export type TileClass = (typeof TILE_CLASSES)[number];
 
 export function tileClass(t: Tile): TileClass {
   switch (t) {

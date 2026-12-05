@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import type { Game } from '../game/game';
-import { getModel } from '../engine/model';
 import { DIRS, opposite, tileLabel, type Dir, type Tile } from '../engine/tiles';
-import { cellArms, finishedTile, fixedWalls, modelOf, nextWall, wallIndex, type ArmQuad } from '../engine/board';
+import { cellArms, finishedTile, initialBoard, neighbourCell, nextWall, wallIndex, type ArmQuad } from '../engine/board';
 import { tileFits } from '../engine/fit';
 import BoardFrame from './BoardFrame.vue';
 import CellFlagFrame from './CellFlagFrame.vue';
@@ -79,13 +78,12 @@ const wrapCopies = computed(() => {
   return copies;
 });
 
-const model = computed(() => getModel(size.value, props.game.puzzle.tiles));
-const fixed = computed(() => fixedWalls(props.game.puzzle));
+const initial = computed(() => initialBoard(props.game.puzzle));
 const isGiven = (cell: number): boolean => props.game.puzzle.givens[cell] !== null;
 /** Each cell's four walls. A cell whose walls did not change keeps its previous array, so its CellView sees identical props. */
 const armsByCell = computed<ArmQuad[]>((prev) =>
   Array.from({ length: size.value * size.value }, (_, cell) => {
-    const arms = cellArms(model.value, props.game.board, cell);
+    const arms = cellArms(props.game.puzzle, props.game.board, cell);
     const old = prev?.[cell];
     return old !== undefined && old.every((w, d) => w === arms[d]) ? old : arms;
   }),
@@ -127,7 +125,7 @@ const dropTarget = computed(() => {
 const wallZones = computed(() => {
   const w = hoverWall.value;
   if (w === null || menu.value !== null || props.game.locked || props.hover !== null || props.armed !== null) return null;
-  const other = model.value.neighbour[w.cell * 4 + w.dir]!;
+  const other = neighbourCell(props.game.puzzle, w.cell, w.dir);
   const next = nextWall(props.game.puzzle, props.game.board, w.cell, w.dir);
   return [
     { cell: w.cell, dir: w.dir },
@@ -150,7 +148,7 @@ const wallOffsets = computed(() => {
   for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) out.push({ x: dx * span.value, y: dy * span.value });
   return out;
 });
-const isFixed = (cell: number, dir: Dir): boolean => fixed.value[wallIndex(model.value, cell, dir)] !== null;
+const isFixed = (cell: number, dir: Dir): boolean => initial.value[wallIndex(props.game.puzzle, cell, dir)] !== 'ghost';
 function enter(e: PointerEvent, cell: number, dir: Dir): void {
   const mouse = e.pointerType === 'mouse';
   hoverWall.value = mouse && !isFixed(cell, dir) ? { cell, dir } : null;
@@ -219,7 +217,7 @@ const root = ref<HTMLElement | null>(null);
 const focused = ref(0);
 
 function moveFocus(from: number, dir: Dir): void {
-  focused.value = model.value.neighbour[from * 4 + dir]!;
+  focused.value = neighbourCell(props.game.puzzle, from, dir);
   root.value?.querySelector<HTMLElement>(`[data-gridcell="${focused.value}"]`)?.focus();
 }
 
@@ -256,7 +254,7 @@ const menuPos = ref<{ left: number; top: number } | null>(null);
 const menuItems = computed(() => {
   const m = menu.value;
   if (m === null) return [];
-  const current = finishedTile(modelOf(props.game.puzzle), props.game.board, m.cell);
+  const current = finishedTile(props.game.puzzle, props.game.board, m.cell);
   return props.tiles.map((tile) => ({ tile, fits: tileFits(props.game.puzzle, props.game.board, m.cell, tile), current: tile === current }));
 });
 const menuStyle = computed(() => {

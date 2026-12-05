@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PATTERNS, PATTERNS_V3, orbitsOf, type Pattern } from './patterns';
+import { CAPS, asymmetricSolution, tileSetFor } from './generator';
+import { grade } from './grader';
+import { PATTERNS, orbitsOf, type Pattern, type PatternId } from './patterns';
+import { givensOf } from './removal';
+import { createRng } from './rng';
+import { TIERS } from './tiers';
 import { E, N, S, W, rotate, tileClass, tilesOfClasses, type Tile } from './tiles';
 
-const pattern = (id: string): Pattern => {
-  const p = [...PATTERNS, ...PATTERNS_V3].find((q) => q.id === id);
-  if (!p) throw new Error(`no pattern ${id}`);
-  return p;
-};
+const pattern = (id: PatternId): Pattern => PATTERNS[id];
 
 /** Builds a size x size givens array holding `solution[i]` at the listed cells. */
 function givensAt(solution: readonly Tile[], cells: number[]): (Tile | null)[] {
@@ -18,32 +19,25 @@ const blank = (size: number): Tile[] => new Array<Tile>(size * size).fill(0);
 
 const at = (size: number, ...rc: [number, number][]): number[] => rc.map(([r, c]) => r * size + c);
 
-function holds(id: string, size: number, solution: readonly Tile[], cells: number[]): boolean {
+function holds(id: PatternId, size: number, solution: readonly Tile[], cells: number[]): boolean {
   return pattern(id).holds(size, solution, givensAt(solution, cells));
 }
 
 describe('pattern list', () => {
-  it('has unique ids', () => {
-    const ids = PATTERNS.map((p) => p.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it('has no empty-only or cross-only pattern', () => {
-    const ids = PATTERNS.map((p) => p.id);
-    expect(ids).not.toContain('colour-empty');
-    expect(ids).not.toContain('colour-cross');
+  it('is keyed by pattern id', () => {
+    for (const [key, p] of Object.entries(PATTERNS)) expect(p.id).toBe(key);
   });
 
   it('applies class patterns only to tile sets that have the class', () => {
     const classes = (...c: Parameters<typeof tilesOfClasses>[0]) => [...new Set(tilesOfClasses(c).map(tileClass))];
-    expect(pattern('colour-stub').applies(classes('stub', 'L'))).toBe(true);
-    expect(pattern('colour-stub').applies(classes('L', 'T'))).toBe(false);
-    expect(pattern('colour-violet').applies(classes('empty', 'cross', 'straight', 'L'))).toBe(true);
-    expect(pattern('colour-violet').applies(classes('empty', 'stub', 'L'))).toBe(false);
-    expect(pattern('colour-violet').applies(classes('cross', 'stub', 'L'))).toBe(false);
-    expect(pattern('no-direction').applies(classes('stub', 'L'))).toBe(false);
-    expect(pattern('no-direction').applies(classes('cross', 'L', 'T'))).toBe(true);
-    expect(pattern('rot180').applies(classes('stub', 'L'))).toBe(true);
+    expect(pattern('colour-stub').applies(classes('stub', 'L'), 'hard')).toBe(true);
+    expect(pattern('colour-stub').applies(classes('L', 'T'), 'hard')).toBe(false);
+    expect(pattern('colour-violet').applies(classes('empty', 'cross', 'straight', 'L'), 'hard')).toBe(true);
+    expect(pattern('colour-violet').applies(classes('empty', 'stub', 'L'), 'hard')).toBe(false);
+    expect(pattern('colour-violet').applies(classes('cross', 'stub', 'L'), 'hard')).toBe(false);
+    expect(pattern('no-direction').applies(classes('stub', 'L'), 'hard')).toBe(false);
+    expect(pattern('no-direction').applies(classes('cross', 'L', 'T'), 'hard')).toBe(true);
+    expect(pattern('rot180').applies(classes('stub', 'L'), 'hard')).toBe(true);
   });
 });
 
@@ -126,7 +120,7 @@ describe('inward and outward', () => {
   const NES = N | E | S;
   /** An n x n board holding `t` at (r, c); the other cells are empty. */
   const with1 = (n: number, r: number, c: number, t: Tile): Tile[] => blank(n).map((v, i) => (i === r * n + c ? t : v));
-  const ok = (id: string, n: number, r: number, c: number, t: Tile): boolean => holds(id, n, with1(n, r, c, t), at(n, [r, c]));
+  const ok = (id: 'inward' | 'outward', n: number, r: number, c: number, t: Tile): boolean => holds(id, n, with1(n, r, c, t), at(n, [r, c]));
 
   it('inward allows the corner pointing at the centre in each quadrant', () => {
     expect(ok('inward', 9, 1, 1, E | S)).toBe(true);
@@ -195,9 +189,11 @@ describe('inward and outward', () => {
     expect(ok('outward', 9, 4, 4, N | E | S | W)).toBe(true);
     expect(ok('outward', 9, 1, 1, N | S)).toBe(false);
   });
-  it('are always applicable', () => {
-    expect(pattern('inward').applies([])).toBe(true);
-    expect(pattern('outward').applies(['stub'])).toBe(true);
+  it('apply to every tile set except on easy', () => {
+    expect(pattern('inward').applies([], 'medium')).toBe(true);
+    expect(pattern('outward').applies(['stub'], 'expert')).toBe(true);
+    expect(pattern('inward').applies([], 'easy')).toBe(false);
+    expect(pattern('outward').applies(['stub'], 'easy')).toBe(false);
   });
 });
 
@@ -270,4 +266,30 @@ describe('whole pipes', () => {
     const s = sol([0, 0, E], [0, 1, W]);
     expect(holds('whole-pipes', n, s, at(n, [0, 0]))).toBe(false);
   });
+});
+
+describe('every pattern', () => {
+  // Runs each pattern directly, so the ones the generator rarely reaches are checked too. A result may be over the cap.
+  it.each(Object.keys(PATTERNS) as PatternId[])('%s: any set it returns follows the rule and is solved by the grader', (id) => {
+    const p = PATTERNS[id];
+    let found = 0;
+    for (const tier of ['medium', 'hard'] as const) {
+      const spec = TIERS[tier];
+      const { size, rules, minGivens } = spec;
+      for (let k = 0; k < 12; k++) {
+        const rng = createRng(`pattern:${id}:${tier}:${k}`);
+        const tiles = tileSetFor(spec, rng);
+        const solution = asymmetricSolution(size, tiles, rng);
+        if (!p.applies([...new Set(tiles.map(tileClass))], tier)) continue;
+        const cells = p.run({ size, tiles, rules, minGivens, cap: CAPS[tier] + p.capBonus, rng, solution });
+        if (cells === null) continue;
+        found++;
+        const givens = givensOf(solution, cells);
+        expect(p.holds(size, solution, givens), `${tier} ${k}`).toBe(true);
+        expect(grade({ size, tiles, givens }, rules).solved, `${tier} ${k}`).toBe(true);
+        expect(cells.length).toBeGreaterThanOrEqual(minGivens);
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+  }, 120_000);
 });

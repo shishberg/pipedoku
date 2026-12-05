@@ -2,17 +2,16 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
 import { hotbarTiles, TOUCH_LIFT } from './components/placement';
-import { canPlace, modelOf } from './engine/board';
-import { generate, localDateString } from './engine/generator';
+import { canPlace, neighbourCell } from './engine/board';
+import { localDateString } from './engine/daily';
 import { createStore, type Store } from './game/storage';
-import { memoryBackend } from './game/testing';
+import { fixturePuzzle, memoryBackend } from './game/testing';
 
-const puzzle = generate('easy', 'play-seed');
+const puzzle = fixturePuzzle('easy', 'play-seed');
 const open = puzzle.givens.flatMap((g, i) => (g === null ? [i] : []));
 const tiles = hotbarTiles(puzzle, 'row');
-const model = modelOf(puzzle);
 /** Open cells with no given beside them, so a drop or click on them is never blocked by a fixed wall. */
-const frees = open.filter((c) => [0, 1, 2, 3].every((d) => puzzle.givens[model.neighbour[c * 4 + d]!] === null));
+const frees = open.filter((c) => ([0, 1, 2, 3] as const).every((d) => puzzle.givens[neighbourCell(puzzle, c, d)] === null));
 
 const DAY = localDateString(new Date(2030, 0, 2));
 const today = () => DAY;
@@ -337,7 +336,7 @@ describe('pointer drags', () => {
 
   it('shows a drop that would change a finished neighbour as blocked, and leaves the board unchanged on release', async () => {
     const { wrapper } = await start();
-    const pair = frees.flatMap((a) => [1, 2].map((d) => ({ a, b: model.neighbour[a * 4 + d]!, d }))).find(({ b }) => frees.includes(b))!;
+    const pair = frees.flatMap((a) => ([1, 2] as const).map((d) => ({ a, b: neighbourCell(puzzle, a, d), d }))).find(({ b }) => frees.includes(b))!;
     const east = pair.d === 1;
     const aTile = tiles.findIndex((t) => (east ? (t & 2) !== 0 : (t & 4) !== 0));
     const bBad = tiles.findIndex((t) => (east ? (t & 8) === 0 : (t & 1) === 0));

@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { TIER_IDS } from '../src/engine/tiers';
-import { cell, openCells, savedPuzzle, slot, hit } from '../e2e/helpers';
+import { cell, openCells, savedPuzzle, slot, hit, E2E_MODE } from '../e2e/helpers';
 
 const { values: flags, positionals } = parseArgs({
   options: { card: { type: 'string' }, date: { type: 'string' } },
@@ -105,7 +105,7 @@ async function render(browser: Browser, url: string): Promise<{ block: Buffer; w
   }
 }
 
-const server = await createServer({ root: APP_ROOT, server: { port: 0 }, logLevel: 'error' });
+const server = await createServer({ root: APP_ROOT, mode: E2E_MODE, server: { port: 0 }, logLevel: 'error' });
 try {
   await server.listen();
   const url = server.resolvedUrls?.local[0];

@@ -1,9 +1,8 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { cellArms, finishedTile, modelOf } from '../engine/board';
-import { generate } from '../engine/generator';
+import { cellArms, finishedTile } from '../engine/board';
+import { fixturePuzzle, smallPuzzle, solve } from '../game/testing';
 import { createGame } from '../game/game';
-import { smallPuzzle, solve } from '../game/testing';
 import BoardView from './BoardView.vue';
 import { hasArm, tileLabel } from '../engine/tiles';
 import { hotbarTiles } from './placement';
@@ -28,7 +27,7 @@ const openMenu = async (w: Wrapper, cell: number) => {
   await w.vm.$nextTick();
 };
 const mouse = { pointerType: 'mouse' };
-const arms = (g: ReturnType<typeof setup>['game'], cell: number) => [...cellArms(modelOf(g.puzzle), g.board, cell)];
+const arms = (g: ReturnType<typeof setup>['game'], cell: number) => [...cellArms(g.puzzle, g.board, cell)];
 
 describe('right-click tile menu', () => {
   it('opens on contextmenu over an open cell, lists every tile in hotbar order and stops the browser menu', async () => {
@@ -57,7 +56,7 @@ describe('right-click tile menu', () => {
     expect(event.defaultPrevented).toBe(false);
     expect(menu(wrapper).exists()).toBe(false);
 
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const locked = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     solve(game);
     await locked.vm.$nextTick();
@@ -101,8 +100,7 @@ describe('right-click tile menu', () => {
     game.placeTile(5, 5);
     // Cell 0 is a given N+E elbow, so cell 1's west wall is a pipe and cell 1 needs a west arm.
     for (const [cell, tile] of [[1, 12], [4, 12], [6, 3], [9, 3]] as const) game.placeTile(cell, tile);
-    const m = modelOf(game.puzzle);
-    for (const c of [1, 4, 5, 6, 9]) expect(finishedTile(m, game.board, c)).not.toBeNull();
+    for (const c of [1, 4, 5, 6, 9]) expect(finishedTile(game.puzzle, game.board, c)).not.toBeNull();
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, 5);
     expect(items(wrapper)).toHaveLength(4);
@@ -151,7 +149,7 @@ describe('right-click tile menu', () => {
   });
 
   it('closes when the board locks and when the game changes', async () => {
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     const open = game.puzzle.givens.findIndex((g) => g === null);
     await openMenu(wrapper, open);
@@ -164,7 +162,7 @@ describe('right-click tile menu', () => {
     await wrapper.vm.$nextTick();
     await openMenu(wrapper, open);
     expect(menu(wrapper).exists()).toBe(true);
-    const other = createGame(generate('easy', 'other-seed'));
+    const other = createGame(fixturePuzzle('easy', 'other-seed'));
     await wrapper.setProps({ game: other, tiles: hotbarTiles(other.puzzle, 'row') });
     expect(menu(wrapper).exists()).toBe(false);
   });

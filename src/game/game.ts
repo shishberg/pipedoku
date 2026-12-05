@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef } from 'vue';
-import type { Puzzle } from '../engine/generator';
-import { canPlaceOn, fixedWalls, initialBoard, modelOf, nextWall, wallIndex, type Wall, type Walls } from '../engine/board';
+import type { Puzzle } from '../engine/puzzle';
+import { canPlaceOn, initialBoard, nextWall, tileWalls, wallIndex, type Wall, type Walls } from '../engine/board';
 import { validate, type Validation } from '../engine/validate';
-import { DIRS, hasArm, type Dir, type Tile } from '../engine/tiles';
+import { DIRS, type Dir, type Tile } from '../engine/tiles';
 
 function withWalls(board: Walls, changes: readonly (readonly [number, Wall])[]): Walls {
   if (changes.every(([i, w]) => board[i] === w)) return board;
@@ -13,25 +13,23 @@ function withWalls(board: Walls, changes: readonly (readonly [number, Wall])[]):
 
 /** Cycles the wall on side `dir` of `cell`, which is also that side of the neighbour. A fixed wall does not change. */
 export function cycleWall(puzzle: Puzzle, board: Walls, cell: number, dir: Dir): Walls {
-  const i = wallIndex(modelOf(puzzle), cell, dir);
-  if (board[i] === undefined || fixedWalls(puzzle)[i] !== null) return board;
+  const i = wallIndex(puzzle, cell, dir);
+  if (board[i] === undefined || initialBoard(puzzle)[i] !== 'ghost') return board;
   return withWalls(board, [[i, nextWall(puzzle, board, cell, dir)]]);
 }
 
 /** Sets all four walls of `cell` to `tile`, or changes nothing when `canPlaceOn` says no. */
 export function placeTile(puzzle: Puzzle, board: Walls, cell: number, tile: Tile): Walls {
   if (!canPlaceOn(puzzle, board, cell, tile)) return board;
-  const m = modelOf(puzzle);
-  return withWalls(board, DIRS.map((d) => [wallIndex(m, cell, d), hasArm(tile, d) ? 'pipe' : 'none'] as const));
+  return withWalls(board, tileWalls(puzzle, cell, tile));
 }
 
 /** Ghosts every wall of `cell` that is not fixed, including the neighbours' facing sides. */
 export function clearCell(puzzle: Puzzle, board: Walls, cell: number): Walls {
-  const m = modelOf(puzzle);
-  const fixed = fixedWalls(puzzle);
+  const initial = initialBoard(puzzle);
   return withWalls(
     board,
-    DIRS.map((d) => wallIndex(m, cell, d)).filter((i) => fixed[i] === null).map((i) => [i, 'ghost'] as const),
+    DIRS.map((d) => wallIndex(puzzle, cell, d)).filter((i) => initial[i] === 'ghost').map((i) => [i, 'ghost'] as const),
   );
 }
 

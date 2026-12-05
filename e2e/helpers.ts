@@ -1,8 +1,30 @@
-import { canPlace, fixedWalls, initialBoard, modelOf, nextWall, wallIndex } from '../src/engine/board';
+import { canPlace, initialBoard, neighbourCell, nextWall, wallIndex } from '../src/engine/board';
 import { tileFits } from '../src/engine/fit';
-import type { Puzzle } from '../src/engine/generator';
+import type { Puzzle } from '../src/engine/puzzle';
 import type { Dir } from '../src/engine/tiles';
-import type { CDPSession, Locator, Page } from '@playwright/test';
+import { test as base, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Locator, type Page } from '@playwright/test';
+
+/** The Vite mode the e2e server and the screenshot script run in; it is not `development`, so the dev date control stays off. */
+export const E2E_MODE = 'e2e';
+
+/** The day every e2e test plays. It is on or after the current generator version's first day. */
+export const PINNED_DATE = '2026-12-10';
+const PINNED_TIME = new Date(`${PINNED_DATE}T09:00:00`);
+
+/** A browser context whose clock is fixed to the pinned day. Timers still run. */
+export async function pinnedContext(browser: Browser, options?: BrowserContextOptions): Promise<BrowserContext> {
+  const context = await browser.newContext(options);
+  await context.clock.setFixedTime(PINNED_TIME);
+  return context;
+}
+
+/** Playwright's `test`, with every test's browser context pinned to the pinned day. */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    await context.clock.setFixedTime(PINNED_TIME);
+    await use(context);
+  },
+});
 
 export interface StoredPuzzle {
   givens: (number | null)[];
@@ -34,7 +56,7 @@ export const openCells = (p: PuzzleShape): number[] => p.givens.flatMap((g, i) =
 const asPuzzle = (p: PuzzleShape): Puzzle => ({ ...p, tier: 'easy', size: Math.sqrt(p.givens.length) });
 
 /** The neighbour of a cell across the wrapped edge in a direction. */
-export const neighbourOf = (p: PuzzleShape, cell: number, dir: number): number => modelOf(asPuzzle(p)).neighbour[cell * 4 + dir]!;
+export const neighbourOf = (p: PuzzleShape, cell: number, dir: number): number => neighbourCell(asPuzzle(p), cell, dir as Dir);
 
 export const placeable = (p: PuzzleShape, cell: number, tile: number): boolean => canPlace(asPuzzle(p), cell, tile);
 
@@ -56,12 +78,11 @@ export interface WallRef {
 
 const wallsOf = (p: PuzzleShape, fixed: boolean): WallRef[] => {
   const puzzle = asPuzzle(p);
-  const m = modelOf(puzzle);
-  const isFixed = fixedWalls(puzzle);
+  const initial = initialBoard(puzzle);
   return openCells(p).flatMap((cell) =>
     ([0, 1, 2, 3] as const)
-      .map((dir) => ({ cell, dir, other: m.neighbour[cell * 4 + dir]!, otherDir: (dir + 2) & 3, index: wallIndex(m, cell, dir) }))
-      .filter((w) => (isFixed[w.index] !== null) === fixed),
+      .map((dir) => ({ cell, dir, other: neighbourCell(puzzle, cell, dir), otherDir: (dir + 2) & 3, index: wallIndex(puzzle, cell, dir) }))
+      .filter((w) => (initial[w.index] !== 'ghost') === fixed),
   );
 };
 

@@ -1,7 +1,7 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { initialBoard } from '../src/engine/board';
 import { codeFromHash, decodeShare } from '../src/game/share';
-import { board, hit, savedPuzzle, softWalls } from './helpers';
+import { board, hit, pinnedContext, savedPuzzle, softWalls, test } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 1000 } });
 
@@ -21,7 +21,7 @@ const snapshot = (page: Page): Promise<string[]> =>
 const sharedSlot = (page: Page): Promise<{ code: string; walls: string[]; solved: boolean }> =>
   page.evaluate(() => JSON.parse(localStorage.getItem('pipedoku:v1:shared')!));
 
-const clipboardContext = (browser: Browser): Promise<BrowserContext> => browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 1000 } });
+const clipboardContext = (browser: Browser): Promise<BrowserContext> => pinnedContext(browser, { permissions: ['clipboard-read', 'clipboard-write'], viewport: { width: 1280, height: 1000 } });
 
 /** Opens the share menu, chooses an item and returns the link that reached the clipboard. */
 async function copyLink(page: Page, kind: 'start' | 'current'): Promise<string> {
@@ -53,7 +53,7 @@ test.describe('share links', () => {
     const link = await copyLink(page, 'current');
     expect(link.startsWith('http://localhost:4791/#')).toBe(true);
 
-    const second = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+    const second = await pinnedContext(browser, { viewport: { width: 1280, height: 1000 } });
     const other = await second.newPage();
     await other.goto(link);
     await board(other).waitFor();
@@ -76,7 +76,7 @@ test.describe('share links', () => {
     await play(page);
     const link = await copyLink(page, 'start');
 
-    const second = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+    const second = await pinnedContext(browser, { viewport: { width: 1280, height: 1000 } });
     const other = await second.newPage();
     await other.goto(link);
     await board(other).waitFor();
@@ -96,7 +96,7 @@ test.describe('share links', () => {
     await play(page);
     const link = await copyLink(page, 'current');
 
-    const second = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+    const second = await pinnedContext(browser, { viewport: { width: 1280, height: 1000 } });
     const other = await second.newPage();
     await other.goto(link);
     await board(other).waitFor();

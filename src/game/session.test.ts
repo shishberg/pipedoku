@@ -1,13 +1,12 @@
-import { cellArms, modelOf } from '../engine/board';
+import { cellArms, } from '../engine/board';
 import { describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
 import type { PuzzleLoader } from './loader';
 import { createSession } from './session';
-import { generate } from '../engine/generator';
+import { fixturePuzzle, memoryBackend, smallPuzzle, solve, throwingBackend, withoutSolution } from './testing';
 import { createGame } from './game';
 import { createStore } from './storage';
 import { encodeShare, type ShareOrigin } from './share';
-import { memoryBackend, smallPuzzle, solve, throwingBackend, withoutSolution } from './testing';
 
 const store = () => createStore(memoryBackend());
 
@@ -51,7 +50,7 @@ describe('createSession', () => {
     await flush();
     s.select('easy');
     expect(pending).toHaveLength(2);
-    expect(cellArms(modelOf(smallPuzzle()), s.current!.board, 5)[0]).toBe('pipe');
+    expect(cellArms(smallPuzzle(), s.current!.board, 5)[0]).toBe('pipe');
   });
 
   it('ignores a late reply for a tier that is no longer selected, but keeps it for later', async () => {
@@ -125,7 +124,7 @@ describe('createSession', () => {
 
   describe('persistence', () => {
     const date = '2026-11-16';
-    const easy = generate('easy', 'session-persist');
+    const easy = fixturePuzzle('easy', 'session-persist');
     const open = easy.givens.findIndex((g) => g === null);
 
     it('saves the puzzle when it loads and the board on every change', async () => {
@@ -138,7 +137,7 @@ describe('createSession', () => {
       expect(createStore(backend).load(date, 'easy')?.puzzle).toEqual(easy);
       s.current!.cycleWall(open, 0);
       const saved = createStore(backend).load(date, 'easy')!;
-      expect(cellArms(modelOf(easy), saved.walls, open)[0]).toBe('pipe');
+      expect(cellArms(easy, saved.walls, open)[0]).toBe('pipe');
     });
 
     it('restores saved progress without calling the loader', () => {
@@ -185,7 +184,7 @@ describe('createSession', () => {
     });
 
     it('plays, solves and restores an Expert puzzle', () => {
-      const expert = generate('expert', 'session-expert');
+      const expert = fixturePuzzle('expert', 'session-expert');
       expect(expert.size).toBe(10);
       const backend = memoryBackend();
       const game = createGame(expert);
@@ -213,8 +212,8 @@ describe('createSession', () => {
   describe('shared games', () => {
     const date = '2026-11-16';
     const origin: ShareOrigin = { tier: 'easy', date: '2026-11-10' };
-    const puzzle = generate('easy', 'session-shared');
-    const other = generate('easy', 'session-shared-other');
+    const puzzle = fixturePuzzle('easy', 'session-shared');
+    const other = fixturePuzzle('easy', 'session-shared-other');
     const open = puzzle.givens.findIndex((g) => g === null);
     const startCode = encodeShare({ puzzle, origin });
     const boardWith = (p: typeof puzzle, cell: number) => {

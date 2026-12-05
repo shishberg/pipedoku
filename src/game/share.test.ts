@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { initialBoard, wallIndex, modelOf, type Walls } from '../engine/board';
-import { generate, type Puzzle } from '../engine/generator';
+import { initialBoard, wallIndex, type Walls } from '../engine/board';
+import type { Puzzle } from '../engine/puzzle';
+import { fixturePuzzle, solve, withoutSolution } from './testing';
 import { createRng } from '../engine/rng';
 import { tilesOfClasses } from '../engine/tiles';
-import { TIER_IDS } from '../engine/tiers';
+import { TIER_IDS, type TierId } from '../engine/tiers';
 import { createGame } from './game';
 import { codeFromHash, decodeShare, encodeShare, formatShareDate, shareUrl, type ShareOrigin } from './share';
-import { solve, withoutSolution } from './testing';
+import { STUB_WALLS, stubPuzzle, wallsOf } from './formatFixtures';
 
 const origin: ShareOrigin = { tier: 'hard', date: '2026-11-21' };
-const puzzle = generate('hard', 'share-seed');
+const puzzle = fixturePuzzle('hard', 'share-seed');
 
 const bytesOf = (code: string): number[] => [...Buffer.from(code, 'base64url')];
 const codeOf = (bytes: number[]): string => Buffer.from(bytes).toString('base64url');
@@ -47,7 +48,7 @@ describe('encodeShare and decodeShare', () => {
   });
 
   it.each(TIER_IDS)('round-trips a %s puzzle, starting and with walls', (tier) => {
-    const p = generate(tier, `share-${tier}`);
+    const p = fixturePuzzle(tier, `share-${tier}`);
     const o: ShareOrigin = { tier, date: '2027-02-28' };
     expect(decodeShare(encodeShare({ puzzle: p, origin: o }))).toEqual({ puzzle: withoutSolution(p), walls: null, origin: o });
     const walls = playedWalls(p);
@@ -70,7 +71,7 @@ describe('encodeShare and decodeShare', () => {
   });
 
   it('is deterministic and gives different puzzles different codes', () => {
-    const other = generate('hard', 'share-seed-2');
+    const other = fixturePuzzle('hard', 'share-seed-2');
     expect(encodeShare({ puzzle, origin })).toBe(encodeShare({ puzzle, origin }));
     expect(encodeShare({ puzzle: other, origin })).not.toBe(encodeShare({ puzzle, origin }));
   });
@@ -116,7 +117,7 @@ describe('decodeShare accepts whatever it can draw', () => {
   it('walls that disagree with a wall a given fixes, taking the given\'s value', () => {
     const walls = playedWalls(puzzle).slice();
     const given = puzzle.givens.findIndex((g) => g !== null);
-    const i = wallIndex(modelOf(puzzle), given, 1);
+    const i = wallIndex(puzzle, given, 1);
     const fixed = initialBoard(puzzle)[i]!;
     walls[i] = fixed === 'pipe' ? 'none' : 'pipe';
     const decoded = link(puzzle, walls)!;
@@ -188,7 +189,7 @@ describe('decodeShare rejects', () => {
 
   it('a code whose padding digits are not zero', () => {
     // 9x9 has 162 wall digits in 33 bytes, so the last byte ends with three padding digits.
-    const p = generate('medium', 'share-padding');
+    const p = fixturePuzzle('medium', 'share-padding');
     const code = encodeShare({ puzzle: p, walls: initialBoard(p), origin: { tier: 'medium', date: '2026-11-21' } });
     expect(decodeShare(code)).not.toBeNull();
     expect(decodeShare(withByte(code, bytesOf(code).length - 1, (b) => b + 1))).toBeNull();
@@ -231,5 +232,45 @@ describe('shareUrl and codeFromHash', () => {
     expect(codeFromHash('#abc')).toBe('abc');
     expect(codeFromHash('')).toBe('');
     expect(codeFromHash('#')).toBe('');
+  });
+});
+
+describe('share code format', () => {
+  const stub = withoutSolution(stubPuzzle);
+  const sparse = (tier: TierId, size: number, tiles: number[], given: Record<number, number>): Puzzle => ({
+    tier,
+    size,
+    tiles,
+    givens: Array.from({ length: size * size }, (_, cell) => given[cell] ?? null),
+  });
+
+  // The literals were produced by the code once and checked by hand against the layout in share.ts.
+  // Bytes: version, size, tile set (2), tier code plus 0x80 with walls, day number (2), given cells, given indices, walls.
+  const cases: [string, Parameters<typeof encodeShare>[0], string][] = [
+    ['a 4x4 starting puzzle', { puzzle: stub, origin: { tier: 'easy', date: '2026-11-21' } }, 'AQQBFgBRKiEEAwA'],
+    ['a 4x4 board with walls in all three states', { puzzle: stub, walls: wallsOf(STUB_WALLS), origin: { tier: 'easy', date: '2026-11-21' } }, 'AQQBFoBRKiEEAwDpOd0G2FEA'],
+    [
+      'an 8x8 Medium puzzle',
+      { puzzle: sparse('medium', 8, [1, 2, 3, 4, 6, 8, 9, 12], { 0: 3, 63: 12 }), origin: { tier: 'medium', date: '2026-12-05' } },
+      'AQgTXgFROAEAAAAAAACAJw',
+    ],
+    [
+      'a 9x9 Hard puzzle',
+      { puzzle: sparse('hard', 9, [0, 3, 6, 7, 9, 11, 12, 13, 14], { 0: 0, 40: 7, 80: 14 }), origin: { tier: 'hard', date: '2027-02-28' } },
+      'AQl6yQJRjQEAAAAAAQAAAAABA4A',
+    ],
+    [
+      'a 10x10 Expert puzzle with tiles 0 and 15 on the first day',
+      { puzzle: sparse('expert', 10, [0, 1, 2, 3, 4, 6, 8, 9, 12, 15], { 0: 0, 55: 15, 99: 3 }), origin: { tier: 'expert', date: '1970-01-01' } },
+      'AQqTXwMAAAEAAAAAAIAAAAAAAAgJMA',
+    ],
+  ];
+
+  it.each(cases)('encodes %s to its fixed code', (_, input, code) => {
+    expect(encodeShare(input)).toBe(code);
+  });
+
+  it.each(cases)('decodes the fixed code of %s', (_, input, code) => {
+    expect(decodeShare(code)).toEqual({ puzzle: input.puzzle, walls: input.walls ?? null, origin: input.origin });
   });
 });

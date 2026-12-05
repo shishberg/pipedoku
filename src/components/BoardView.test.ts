@@ -1,9 +1,8 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { cellArms, modelOf } from '../engine/board';
-import { generate } from '../engine/generator';
+import { cellArms, } from '../engine/board';
+import { fixturePuzzle, smallPuzzle, solve } from '../game/testing';
 import { createGame, type Game } from '../game/game';
-import { smallPuzzle, solve } from '../game/testing';
 import BoardView from './BoardView.vue';
 import CellView from './CellView.vue';
 import { CELL, cellOrigin, hotbarTiles } from './placement';
@@ -356,7 +355,7 @@ describe('BoardView', () => {
   });
 
   it('has no hit zones on a solved, locked board, and brings them back on reset', async () => {
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     solve(game);
     await wrapper.vm.$nextTick();
@@ -368,7 +367,7 @@ describe('BoardView', () => {
   });
 
   it('does not bring a stale wall hover back after the board locks and resets', async () => {
-    const game = createGame(generate('easy', 'play-seed'));
+    const game = createGame(fixturePuzzle('easy', 'play-seed'));
     const wrapper = mount(BoardView, { props: { game, tiles: hotbarTiles(game.puzzle, 'row') }, attachTo: document.body });
     const zone = wrapper.find('[data-hit]:not(.fixed)');
     await zone.trigger('pointerenter', { pointerType: 'mouse' });
@@ -521,7 +520,7 @@ describe('BoardView', () => {
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowUp', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowDown', shiftKey: true });
       await cellKey(wrapper, 5).trigger('keydown', { key: 'ArrowLeft', shiftKey: true });
-      expect([...cellArms(modelOf(game.puzzle), game.board, 5)]).toEqual(['pipe', 'none', 'none', 'pipe']); // south skips pipe: north and south pipes match no elbow
+      expect([...cellArms(game.puzzle, game.board, 5)]).toEqual(['pipe', 'none', 'none', 'pipe']); // south skips pipe: north and south pipes match no elbow
     });
 
     it('places the tile at the digit\'s position in the tile order it was given', async () => {

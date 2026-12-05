@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { dailyPuzzle, generateDaily, versionFor, VERSIONS } from './daily';
-import { dailySeed, generate } from './generator';
-import { generateV2, generateV3 } from './generatorV2';
-import { DROPPED_IN_V3 } from './patterns';
+import { dailyPuzzle, dailySeed, generateDaily, localDateString, versionFor, VERSIONS } from './daily';
+import { generate } from './generator';
 import type { TierId } from './tiers';
 
 const enc = (t: readonly (number | null)[]): string => t.map((v) => (v === null ? '.' : v.toString(16))).join('');
+
+describe('dailySeed', () => {
+  it('formats the seed', () => {
+    expect(dailySeed('2026-11-16', 'hard')).toBe('pipedoku:v1:2026-11-16:hard');
+  });
+});
+
+describe('localDateString', () => {
+  it('pads month and day', () => {
+    expect(localDateString(new Date(2026, 0, 5))).toBe('2026-01-05');
+  });
+});
 
 describe('versions', () => {
   it('lists versions in date order, v3 starting on 2026-12-04', () => {
@@ -28,13 +38,12 @@ describe('versions', () => {
   });
 
   it('generates with v1 on 2026-12-01, v2 on 2026-12-02 and v3 on 2026-12-04', () => {
-    expect(dailyPuzzle('2026-12-01', 'easy')).toEqual(generate('easy', dailySeed('2026-12-01', 'easy')));
+    for (const [date, version] of [['2026-12-01', VERSIONS[0]!], ['2026-12-02', VERSIONS[1]!], ['2026-12-04', VERSIONS[2]!]] as const) {
+      const expected = generate(version, 'easy', dailySeed(date, 'easy'));
+      expect(generateDaily(date, 'easy')).toEqual(expected);
+      expect(dailyPuzzle(date, 'easy')).toEqual(expected.puzzle);
+    }
     expect(generateDaily('2026-12-01', 'easy').pattern).toBeNull();
-    const v2 = generateV2('easy', dailySeed('2026-12-02', 'easy'));
-    expect(generateDaily('2026-12-02', 'easy')).toEqual(v2);
-    expect(dailyPuzzle('2026-12-02', 'easy')).toEqual(v2.puzzle);
-    const v3 = generateV3('easy', dailySeed('2026-12-04', 'easy'));
-    expect(generateDaily('2026-12-04', 'easy')).toEqual(v3);
   });
 });
 
@@ -86,7 +95,7 @@ const V2_LOCK: [string, TierId, string, string, string, string | null][] = [
 describe('v2 output is locked', () => {
   // Calls v2 directly: later dates in the table now use a later version through `generateDaily`.
   it.each(V2_LOCK)('%s %s', (date, tier, tiles, givens, solution, pattern) => {
-    const { puzzle: p, pattern: used } = generateV2(tier, dailySeed(date, tier));
+    const { puzzle: p, pattern: used } = generate(VERSIONS[1]!, tier, dailySeed(date, tier));
     expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);
     expect(enc(p.givens)).toBe(givens);
     expect(enc(p.solution)).toBe(solution);
@@ -120,6 +129,5 @@ describe('v3 output is locked', () => {
     expect(enc(p.givens)).toBe(givens);
     expect(enc(p.solution)).toBe(solution);
     expect(used).toBe(pattern);
-    expect(DROPPED_IN_V3).not.toContain(used);
   }, 60_000);
 });

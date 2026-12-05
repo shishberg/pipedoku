@@ -1,12 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
-import { generate } from './engine/generator';
+import { fixturePuzzle, memoryBackend, smallPuzzle, solve, withoutSolution } from './game/testing';
 import { createGame } from './game/game';
 import type { PuzzleLoader } from './game/loader';
 import { codeFromHash, decodeShare, encodeShare, type ShareOrigin } from './game/share';
 import { createStore } from './game/storage';
-import { memoryBackend, smallPuzzle, solve, withoutSolution } from './game/testing';
 
 const mounted: { unmount(): void }[] = [];
 const mountApp = (props: Record<string, unknown>) => {
@@ -17,7 +16,7 @@ const mountApp = (props: Record<string, unknown>) => {
 type Wrapper = ReturnType<typeof mountApp>;
 
 const origin: ShareOrigin = { tier: 'medium', date: '2026-11-21' };
-const puzzle = generate('medium', 'app-share');
+const puzzle = fixturePuzzle('medium', 'app-share');
 const startCode = encodeShare({ puzzle, origin });
 const open = puzzle.givens.findIndex((g) => g === null);
 const played = () => {
@@ -26,7 +25,7 @@ const played = () => {
   return g.board;
 };
 const wallsCode = encodeShare({ puzzle, walls: played(), origin });
-const daily = generate('easy', 'app-share-daily');
+const daily = fixturePuzzle('easy', 'app-share-daily');
 
 /** Serves a real puzzle for Easy and the small test puzzle for the other tiers. */
 const loader = (): PuzzleLoader => ({ load: async (tier) => (tier === 'easy' ? daily : { ...smallPuzzle(), tier }) });
@@ -125,7 +124,7 @@ describe('opening a link', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await flushPromises();
     expect(label(wrapper).exists()).toBe(true);
-    const other = generate('medium', 'app-share-2');
+    const other = fixturePuzzle('medium', 'app-share-2');
     at(`#${encodeShare({ puzzle: other, origin })}`);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await flushPromises();
