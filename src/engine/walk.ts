@@ -12,15 +12,21 @@ const TILES: readonly Tile[] = Array.from({ length: WALK_SIZE }, (_, i) => i);
 const CLEAR = 0.8;
 /** Solver nodes (every `dfs` call, leaves included) one completion may visit before the step is skipped. */
 const STEP_NODES = 300;
-/** Steps that accept every completion. */
+/** Fewest steps that accept every completion. The warm-up goes on past this while the grid is translation-symmetric. */
 const WARM_STEPS = 300;
-/** Steps after the warm-up that accept a completion only when the score does not rise. */
+/** Steps after the warm-up that accept a completion only when it is asymmetric and the score does not rise. */
 const STEER_STEPS = 1500;
-/** Steps taken before the walk may stop. */
-const MIN_STEPS = WARM_STEPS + STEER_STEPS;
+/** Default cap on warm-up steps. */
+const MAX_WARM_STEPS = 2 * WARM_STEPS;
 
 /** What steering minimizes. Diagonal repeats count double: they are a smaller measure than the echo but more visible. */
 const score = (grid: readonly Tile[]): number => echo(grid, WALK_SIZE) + 2 * diagonalPairs(grid, WALK_SIZE);
+
+/**
+ * Whether steering takes a completion. A symmetric one is refused whatever its score: a lower diagonal-pair count can leave the echo at
+ * 256, so score alone can hold a grid in the symmetric state or move it there, and steering has no way back out.
+ */
+export const steerAccepts = (nextScore: number, current: number, symmetric: boolean): boolean => !symmetric && nextScore <= current;
 
 /** Horizontal and vertical pipe patterns of one row, indexed by column. */
 const H = [...'0000010101011111'].map(Number);
@@ -85,36 +91,39 @@ const drawSymmetry = (rng: Rng): Symmetry => {
  * Before the first step, four rng draws pick a symmetry (see `drawSymmetry`) that is applied to the base grid, which spreads the
  * starting points across days: 300 steps alone leave seeds sharing many cells with the base grid and with each other.
  *
- * The first `WARM_STEPS` steps accept every completion. The next `STEER_STEPS` steps accept a completion only when its `score` does
- * not rise, and skip one equal to the current grid. The score is the echo (the most cells equal to their translated cell, over all
- * translations) plus twice the diagonal pairs (see `echo.ts`). `DESIGN.md` has the measured effect, and why the node limit is 300.
- *
- * It then continues, under the same acceptance rule, until the grid has no translation symmetry, and throws if that takes more than
- * `maxSteps` steps.
+ * The warm-up accepts every completion for at least `WARM_STEPS` steps, and goes on while the grid is translation-symmetric.
+ * `maxSteps` bounds the warm-up only, and the walk throws when the warm-up reaches it. Steering then runs exactly `STEER_STEPS`
+ * steps. It skips a completion equal to the current grid and takes another only under `steerAccepts`, so the grid is asymmetric
+ * at every step of it. The score is the echo (the most cells equal to their translated cell, over all translations) plus twice
+ * the diagonal pairs (see `echo.ts`). `DESIGN.md` has the measured effect, and why the node limit is 300.
  *
  * Known properties: the echo is reduced, not removed, and each tile still tends to stay on one family of diagonals.
  *
  * Deterministic per rng: the rng draws and the node limit are the only inputs, and there is no clock. Draw order: the four of
  * `drawSymmetry`, then per step one draw per cell for the clearing (cell order), then whatever `randomCompletion` draws.
  */
-export function walkedSolution(rng: Rng, maxSteps = 2 * MIN_STEPS): Tile[] {
+export function walkedSolution(rng: Rng, maxSteps = MAX_WARM_STEPS): Tile[] {
   let grid = symmetrize(baseGrid(), drawSymmetry(rng));
-  let current = 0;
-  for (let step = 0; step < MIN_STEPS || hasTranslationSymmetry(grid, WALK_SIZE); step++) {
-    if (step >= maxSteps) throw new Error(`no solution without translation symmetry within ${maxSteps} walk steps`);
-    if (step === WARM_STEPS) current = score(grid);
+  const step = (accept: (next: Tile[]) => boolean): void => {
     const givens = grid.map((t) => (rng.next() < CLEAR ? null : t));
     const next = randomCompletion({ size: WALK_SIZE, tiles: TILES }, givens, rng, STEP_NODES);
-    if (next === null) continue;
-    if (step < WARM_STEPS) {
-      grid = next;
-    } else if (next.some((t, i) => t !== grid[i])) {
+    if (next !== null && accept(next)) grid = next;
+  };
+
+  for (let warm = 0; warm < WARM_STEPS || hasTranslationSymmetry(grid, WALK_SIZE); warm++) {
+    if (warm >= maxSteps) throw new Error(`no solution without translation symmetry within ${maxSteps} warm-up steps`);
+    step(() => true);
+  }
+
+  let current = score(grid);
+  for (let i = 0; i < STEER_STEPS; i++) {
+    step((next) => {
+      if (next.every((t, j) => t === grid[j])) return false;
       const nextScore = score(next);
-      if (nextScore <= current) {
-        grid = next;
-        current = nextScore;
-      }
-    }
+      if (!steerAccepts(nextScore, current, hasTranslationSymmetry(next, WALK_SIZE))) return false;
+      current = nextScore;
+      return true;
+    });
   }
   return grid;
 }

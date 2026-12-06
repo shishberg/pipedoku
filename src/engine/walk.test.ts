@@ -6,7 +6,8 @@ import type { Puzzle } from './puzzle';
 import { initialBoard } from './board';
 import { validate } from './validate';
 import { diagonalPairs, echo } from './echo';
-import { baseGrid, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
+import { generateDaily } from './daily';
+import { baseGrid, steerAccepts, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
 
 const spec = { size: WALK_SIZE, tiles: Array.from({ length: 16 }, (_, i) => i) };
 const solvedFor = (grid: readonly number[]): boolean => {
@@ -74,6 +75,19 @@ describe('walk', () => {
     expect(walkedSolution(createRng('walk:a'))).toEqual(a);
     expect(walkedSolution(createRng('walk:b'))).not.toEqual(a);
   }, 30_000);
+
+  it('steering accepts a completion only when it is asymmetric and its score does not rise', () => {
+    expect(steerAccepts(100, 100, false)).toBe(true);
+    expect(steerAccepts(90, 100, false)).toBe(true);
+    expect(steerAccepts(101, 100, false)).toBe(false);
+    expect(steerAccepts(0, 100, true)).toBe(false);
+  });
+
+  // The steered walk used to hold a grid in the symmetric state, or move it there, on these dates and never get out.
+  it.each(['2027-01-15', '2027-02-19', '2027-06-01'])('generates Nightmare on %s, which once never left translation symmetry', (date) => {
+    const { puzzle } = generateDaily(date, 'nightmare');
+    expect(hasTranslationSymmetry(puzzle.solution, WALK_SIZE)).toBe(false);
+  }, 120_000);
 
   it('throws when the step cap is reached before the walk may stop', () => {
     expect(() => walkedSolution(createRng('walk:a'), 0)).toThrow(/steps/);
