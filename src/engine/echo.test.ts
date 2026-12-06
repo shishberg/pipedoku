@@ -9,6 +9,14 @@ describe('translationMatches', () => {
     expect(translationMatches(grid, 3, 0, 2)).toBe(3);
     expect(translationMatches(grid, 3, 1, 0)).toBe(0);
   });
+
+  it('treats a negative offset as the same offset wrapped around', () => {
+    const grid = [0, 0, 1, 1, 0, 2, 1, 3, 4, 4, 5, 5, 4, 6, 5, 7];
+    expect(translationMatches(grid, 4, -1, -1)).toBe(translationMatches(grid, 4, 3, 3));
+    expect(translationMatches(grid, 4, 0, -1)).toBe(translationMatches(grid, 4, 0, 3));
+    expect(translationMatches(grid, 4, -5, 6)).toBe(translationMatches(grid, 4, 3, 2));
+    expect(translationMatches(new Array<number>(16).fill(7), 4, -1, -1)).toBe(16);
+  });
 });
 
 describe('echo', () => {

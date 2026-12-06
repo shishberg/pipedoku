@@ -87,10 +87,7 @@ const drawSymmetry = (rng: Rng): Symmetry => {
  *
  * The first `WARM_STEPS` steps accept every completion. The next `STEER_STEPS` steps accept a completion only when its `score` does
  * not rise, and skip one equal to the current grid. The score is the echo (the most cells equal to their translated cell, over all
- * translations) plus twice the diagonal pairs (see `echo.ts`). Unsteered, the walk leaves a median echo of 216 of 256 cells, mostly
- * at the translation (8, 8), and a median of 73 of 512 diagonal pairs. Steered, over 40 seeds the medians were about 140 and 40.
- * The node limit is 300 rather than 5000 because 300 nodes keep 125 of the 140 moves a
- * 300-step walk makes and cost 171 ms instead of 1207 ms.
+ * translations) plus twice the diagonal pairs (see `echo.ts`). `DESIGN.md` has the measured effect, and why the node limit is 300.
  *
  * It then continues, under the same acceptance rule, until the grid has no translation symmetry, and throws if that takes more than
  * `maxSteps` steps.

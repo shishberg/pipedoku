@@ -1,11 +1,13 @@
 import type { Tile } from './tiles';
 
-/** How many cells equal the cell `dr` rows down and `dc` columns across, wrapping around the edges. */
+/** How many cells equal the cell `dr` rows down and `dc` columns across, wrapping around the edges. Any integer offset works. */
 export function translationMatches(grid: readonly Tile[], size: number, dr: number, dc: number): number {
+  const rowShift = ((dr % size) + size) % size;
+  const colShift = ((dc % size) + size) % size;
   let matches = 0;
   for (let r = 0; r < size; r++) {
-    const to = ((r + dr) % size) * size;
-    for (let c = 0; c < size; c++) if (grid[r * size + c] === grid[to + ((c + dc) % size)]) matches++;
+    const to = ((r + rowShift) % size) * size;
+    for (let c = 0; c < size; c++) if (grid[r * size + c] === grid[to + ((c + colShift) % size)]) matches++;
   }
   return matches;
 }
