@@ -35,11 +35,15 @@ export interface Store {
   saveShared(code: string, progress: Progress): void;
   lastTier(): TierId | null;
   setLastTier(tier: TierId): void;
+  /** Whether the player has solved a daily Expert puzzle, which makes Nightmare selectable. The unlock is permanent. */
+  nightmareUnlocked(): boolean;
+  unlockNightmare(): void;
 }
 
 const PREFIX = 'pipedoku:v1:';
 export const TIER_KEY = `${PREFIX}tier`;
 export const SHARED_KEY = `${PREFIX}shared`;
+export const NIGHTMARE_KEY = `${PREFIX}nightmare`;
 export const gameKey = (date: string, tier: TierId): string => `${PREFIX}${date}:${tier}`;
 
 const isTier = (v: unknown): v is TierId => TIER_IDS.includes(v as TierId);
@@ -106,7 +110,7 @@ export function createStore(backend: Backend | null): Store {
         const stale: string[] = [];
         for (let i = 0; i < b.length; i++) {
           const k = b.key(i);
-          if (k !== null && k.startsWith(PREFIX) && k !== TIER_KEY && k !== SHARED_KEY && !k.startsWith(keep)) stale.push(k);
+          if (k !== null && k.startsWith(PREFIX) && k !== TIER_KEY && k !== SHARED_KEY && k !== NIGHTMARE_KEY && !k.startsWith(keep)) stale.push(k);
         }
         for (const k of stale) b.removeItem(k);
       }),
@@ -122,6 +126,8 @@ export function createStore(backend: Backend | null): Store {
         return isTier(t) ? t : null;
       }),
     setLastTier: (tier) => guard(undefined, (b) => b.setItem(TIER_KEY, tier)),
+    nightmareUnlocked: () => guard(false, (b) => b.getItem(NIGHTMARE_KEY) === '1'),
+    unlockNightmare: () => guard(undefined, (b) => b.setItem(NIGHTMARE_KEY, '1')),
   };
 }
 

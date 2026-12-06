@@ -131,6 +131,46 @@ describe('store', () => {
     expect(store.lastTier()).toBe('expert');
   });
 
+  describe('nightmare unlock', () => {
+    it('is locked until unlocked, and unlocking is kept', () => {
+      const backend = memoryBackend();
+      const store = createStore(backend);
+      expect(store.nightmareUnlocked()).toBe(false);
+      store.unlockNightmare();
+      expect(store.nightmareUnlocked()).toBe(true);
+      expect(createStore(backend).nightmareUnlocked()).toBe(true);
+    });
+
+    it('is never pruned, on any date', () => {
+      const backend = memoryBackend();
+      const store = createStore(backend);
+      store.unlockNightmare();
+      store.save('2026-11-15', 'easy', progress());
+      store.prune('2026-11-16');
+      store.prune('2030-01-01');
+      expect([...backend.data.keys()]).toEqual(['pipedoku:v1:nightmare']);
+      expect(store.nightmareUnlocked()).toBe(true);
+    });
+
+    it('is not a daily game, the shared slot or the last tier', () => {
+      const store = createStore(memoryBackend());
+      store.unlockNightmare();
+      expect(store.lastTier()).toBeNull();
+      expect(store.loadShared('x', puzzle)).toBeNull();
+    });
+
+    it('stays locked when the stored value is not the unlock mark', () => {
+      expect(createStore(memoryBackend({ 'pipedoku:v1:nightmare': 'nonsense' })).nightmareUnlocked()).toBe(false);
+    });
+
+    it('runs without saving when storage throws or is missing', () => {
+      for (const store of [createStore(throwingBackend()), createStore(null)]) {
+        expect(() => store.unlockNightmare()).not.toThrow();
+        expect(store.nightmareUnlocked()).toBe(false);
+      }
+    });
+  });
+
   describe('puzzles saved under an earlier tier spec', () => {
     // A 9x9 puzzle saved as Medium and a 10x10 one saved as Hard, as before the tiers moved up one step.
     it.each([
@@ -252,6 +292,13 @@ describe('stored format', () => {
   it('loads shared progress from this JSON for the code in it', () => {
     const store = createStore(memoryBackend({ 'pipedoku:v1:shared': SHARED_JSON }));
     expect(store.loadShared('AQQBFgBRKiEEAwA', stubPuzzle)).toEqual({ walls, solved: true });
+  });
+
+  it('writes and reads the nightmare unlock as 1 under its key', () => {
+    const backend = memoryBackend();
+    createStore(backend).unlockNightmare();
+    expect(Object.fromEntries(backend.data)).toEqual({ 'pipedoku:v1:nightmare': '1' });
+    expect(createStore(memoryBackend({ 'pipedoku:v1:nightmare': '1' })).nightmareUnlocked()).toBe(true);
   });
 
   it('writes and reads the last tier as the bare tier name under its key', () => {

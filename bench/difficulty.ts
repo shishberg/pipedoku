@@ -28,15 +28,17 @@ const SETS_8 = TIERS.easy.sets;
 const SETS_9 = TIERS.hard.sets;
 const SETS_10 = TIERS.expert.sets;
 // The four tiers, then variants of them: a different givens floor, fewer rules, one more rule, and 10x10 with the probe rule, which no tier uses.
+// Nightmare is left out: its 16x16 puzzles take much longer to grade, and it uses Expert's rules.
+const { nightmare: _nightmare, ...STANDARD } = TIERS;
 const CANDIDATES: Record<string, TierSpec> = {
-  ...TIERS,
-  'easy 8x8, min 0': { ...TIERS.easy, minGivens: 0 },
-  'basic 9x9, min 0': { size: 9, sets: SETS_9, rules: BASIC, minGivens: 0 },
-  'agree 8x8, min 8': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 8 },
-  'agree 8x8, min 12': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 12 },
-  'agree 9x9, min 12': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree'], minGivens: 12 },
-  'subset 9x9, min 0': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree', 'subset'], minGivens: 0 },
-  'probe 10x10, min 0': { size: 10, sets: SETS_10, rules: [...BASIC, 'agree', 'subset', 'probe'], minGivens: 0 },
+  ...STANDARD,
+  'easy 8x8, min 0': { ...TIERS.easy, minGivens: 0, solution: 'search' },
+  'basic 9x9, min 0': { size: 9, sets: SETS_9, rules: BASIC, minGivens: 0, solution: 'search' },
+  'agree 8x8, min 8': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 8, solution: 'search' },
+  'agree 8x8, min 12': { size: 8, sets: SETS_8, rules: [...BASIC, 'agree'], minGivens: 12, solution: 'search' },
+  'agree 9x9, min 12': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree'], minGivens: 12, solution: 'search' },
+  'subset 9x9, min 0': { size: 9, sets: SETS_9, rules: [...BASIC, 'agree', 'subset'], minGivens: 0, solution: 'search' },
+  'probe 10x10, min 0': { size: 10, sets: SETS_10, rules: [...BASIC, 'agree', 'subset', 'probe'], minGivens: 0, solution: 'search' },
 };
 
 const median = (xs: number[]): number => {

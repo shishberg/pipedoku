@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { createRng } from './rng';
+import { countSolutions } from './solver';
+import { hasTranslationSymmetry } from './symmetry';
+import type { Puzzle } from './puzzle';
+import { initialBoard } from './board';
+import { validate } from './validate';
+import { baseGrid, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
+
+const spec = { size: WALK_SIZE, tiles: Array.from({ length: 16 }, (_, i) => i) };
+/** How many cells equal the cell 8 down and 8 across. */
+const halfBoardRepeats = (grid: readonly number[]): number =>
+  grid.filter((t, i) => t === grid[((Math.floor(i / 16) + 8) % 16) * 16 + ((i % 16) + 8) % 16]).length;
+
+const solvedFor = (grid: readonly number[]): boolean => {
+  const puzzle: Puzzle = { tier: 'nightmare', size: WALK_SIZE, tiles: spec.tiles, givens: [...grid] };
+  return validate(puzzle, initialBoard(puzzle)).solved;
+};
+
+describe('symmetrize', () => {
+  const base = baseGrid();
+
+  it('keeps the base grid a solution under each of the 8 square symmetries, with and without the complement', () => {
+    for (let square = 0; square < 8; square++) {
+      for (const complement of [false, true]) {
+        const moved = symmetrize(base, { dr: 0, dc: 0, square, complement });
+        expect(solvedFor(moved), `square ${square}, complement ${complement}`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps it a solution under translations, alone and with the other symmetries', () => {
+    for (const [dr, dc, square, complement] of [[1, 0, 0, false], [0, 5, 0, false], [15, 15, 0, false], [7, 11, 5, true], [3, 9, 6, false], [12, 2, 3, true]] as const) {
+      expect(solvedFor(symmetrize(base, { dr, dc, square, complement })), `${dr},${dc},${square},${complement}`).toBe(true);
+    }
+  });
+
+  it('gives 8 square symmetries that move the grid differently', () => {
+    const results = new Set<string>();
+    for (let square = 0; square < 8; square++) results.add(symmetrize(base, { dr: 0, dc: 0, square, complement: false }).join(','));
+    expect(results.size).toBeGreaterThan(1);
+    expect(symmetrize(base, { dr: 0, dc: 0, square: 0, complement: false })).toEqual(base);
+  });
+
+  it('translates every cell by (dr, dc) with wraparound', () => {
+    const sym: Symmetry = { dr: 2, dc: 3, square: 0, complement: false };
+    const moved = symmetrize(base, sym);
+    expect(moved[(2 % 16) * 16 + 3]).toBe(base[0]);
+    expect(moved[0]).toBe(base[14 * 16 + 13]);
+  });
+
+  it('flips every arm of every tile under the complement', () => {
+    const moved = symmetrize(base, { dr: 0, dc: 0, square: 0, complement: true });
+    expect(moved).toEqual(base.map((t) => 15 - t));
+  });
+});
+
+describe('walk', () => {
+  it('starts from a valid 16x16 solution that uses every tile once per row and column', () => {
+    const base = baseGrid();
+    expect(base).toHaveLength(256);
+    expect(countSolutions(spec, base, 2)).toBe(1);
+    expect(hasTranslationSymmetry(base, 16)).toBe(true);
+  });
+
+  it('ends on a valid solution with no translation symmetry', () => {
+    for (const seed of ['walk:a', 'walk:b']) {
+      const solution = walkedSolution(createRng(seed));
+      expect(countSolutions(spec, solution, 2)).toBe(1);
+      expect(hasTranslationSymmetry(solution, 16)).toBe(false);
+      expect(solution).not.toEqual(baseGrid());
+    }
+  }, 30_000);
+
+  it('is deterministic per seed and varies with it', () => {
+    const a = walkedSolution(createRng('walk:a'));
+    expect(walkedSolution(createRng('walk:a'))).toEqual(a);
+    expect(walkedSolution(createRng('walk:b'))).not.toEqual(a);
+  }, 30_000);
+
+  it('throws when the step cap is reached before the walk may stop', () => {
+    expect(() => walkedSolution(createRng('walk:a'), 0)).toThrow(/steps/);
+  });
+
+  // Chance is about 16 cells of 256. Before the symmetry draw, seeds shared 47 to 96 cells with the base grid and up to 119 with each
+  // other. On these seeds the new walks share 10 to 27 with the base grid and 0 to 30 with each other. Over 20 other seeds the worst
+  // cases were 90 and 66, from symmetries that nearly fix the base grid, so the bounds sit above those and below the old extremes.
+  it('starts seeds from different places: little is shared between them or with the base grid', () => {
+    const walks = ['walk:a', 'walk:b', 'walk:c', 'walk:d'].map((seed) => walkedSolution(createRng(seed)));
+    const shared = (a: readonly number[], b: readonly number[]): number => a.filter((t, i) => t === b[i]).length;
+    const base = baseGrid();
+    for (const w of walks) expect(shared(w, base)).toBeLessThan(100);
+    for (let i = 0; i < walks.length; i++) for (let j = i + 1; j < walks.length; j++) expect(shared(walks[i]!, walks[j]!)).toBeLessThan(80);
+  }, 60_000);
+
+  it('stays close to a repeat under the half-board shift without being one', () => {
+    const repeats = halfBoardRepeats(walkedSolution(createRng('walk:a')));
+    expect(repeats).toBeGreaterThan(128);
+    expect(repeats).toBeLessThan(256);
+  }, 30_000);
+});

@@ -100,14 +100,14 @@ describe('usePlacement tile order', () => {
   describe('two columns', () => {
     it('uses the two-column order in the side layout when the window is too short for one column', async () => {
       const { game, placement, setHeight } = setup(true);
-      expect(placement.hotbar.value.columns).toBe(1);
+      expect(placement.hotbar.value.shape).toBe('column');
       setHeight(120);
       await Promise.resolve();
-      expect(placement.hotbar.value.columns).toBe(2);
+      expect(placement.hotbar.value.shape).toBe('two-columns');
       expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'two-columns'));
       setHeight(900);
       await Promise.resolve();
-      expect(placement.hotbar.value.columns).toBe(1);
+      expect(placement.hotbar.value.shape).toBe('column');
       expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'column'));
     });
 
@@ -115,7 +115,7 @@ describe('usePlacement tile order', () => {
       const { game, placement, setHeight } = setup(false);
       setHeight(120);
       await Promise.resolve();
-      expect(placement.hotbar.value.columns).toBe(1);
+      expect(placement.hotbar.value.shape).toBe('row');
       expect(placement.tiles.value).toEqual(hotbarOrder(game.puzzle.tiles, 'row'));
     });
 

@@ -1,10 +1,10 @@
-import { hasArm, tileClass, type Dir, type Tile, type TileClass } from './tiles';
+import { hasArm, tileClass, transpose, type Dir, type Tile, type TileClass } from './tiles';
 
 /**
  * How the hotbar's slots are laid out: along a row under the board, down one column beside it, or in two columns
- * beside it, filled row by row (left slot, then right slot).
+ * beside it, filled row by row (left slot, then right slot), or in two rows under it, the top row filled first.
  */
-export type HotbarShape = 'row' | 'column' | 'two-columns';
+export type HotbarShape = 'row' | 'column' | 'two-columns' | 'two-rows';
 
 /** Also the colour order, because tiles are coloured by class. */
 export const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
@@ -19,6 +19,21 @@ const rank = (t: Tile): number => CLASS_ORDER.indexOf(tileClass(t));
 
 const cache = new Map<string, Tile[]>();
 
+/** The tiles in the order the search takes them: by class, then by value. */
+export const sortedTiles = (tiles: readonly Tile[]): Tile[] => [...tiles].sort((a, b) => rank(a) - rank(b) || a - b);
+
+/**
+ * The orders for all 16 tiles, as the search finds them. The search takes about 35 ms for `row`, 40 ms for `column` and 320 ms for
+ * `two-columns`, and the full set is always the same, so a page load returns these instead. `two-rows` derives from `two-columns`.
+ * A test checks each against the search.
+ */
+export const FULL_SET_ORDERS = {
+  row: [0, 1, 2, 15, 10, 8, 4, 5, 3, 9, 6, 12, 7, 11, 14, 13],
+  column: [0, 2, 4, 15, 5, 1, 8, 10, 6, 3, 12, 9, 14, 7, 13, 11],
+  'two-columns': [0, 5, 8, 1, 4, 2, 15, 10, 3, 12, 6, 9, 7, 14, 11, 13],
+} as const satisfies Record<Exclude<HotbarShape, 'two-rows'>, readonly Tile[]>;
+const FULL_SET_KEY = sortedTiles(Array.from({ length: 16 }, (_, i) => i)).join(',');
+
 /**
  * The order for a hotbar's tiles. Neighbouring slots follow the board's adjacency rule: across the wall between
  * them, both tiles have an arm or neither does. Among the orders that do, the colours stay grouped and follow
@@ -26,13 +41,28 @@ const cache = new Map<string, Tile[]>();
  * order, with as few broken neighbours as possible.
  */
 export function hotbarOrder(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
-  const sorted = [...tiles].sort((a, b) => rank(a) - rank(b) || a - b);
+  if (shape === 'two-rows') return twoRows(tiles);
+  const sorted = sortedTiles(tiles);
+  if (sorted.join(',') === FULL_SET_KEY) return [...FULL_SET_ORDERS[shape]];
   const key = `${shape}:${sorted.join(',')}`;
   const hit = cache.get(key);
   if (hit) return [...hit];
-  const order = search(sorted, shape);
+  const order = searchOrder(sorted, shape);
   cache.set(key, order);
   return [...order];
+}
+
+/**
+ * Two rows are two columns turned on their side. Reflecting every tile across the main diagonal swaps its horizontal and
+ * vertical neighbours, so the two-columns order of the reflected tiles, with its left column as the top row and its right
+ * column as the bottom row, is the two-rows order once the tiles are reflected back. With an odd count the extra tile
+ * is the last of the top row, as in the grid.
+ */
+function twoRows(tiles: readonly Tile[]): Tile[] {
+  const flat = hotbarOrder(tiles.map(transpose), 'two-columns').map(transpose);
+  const top = flat.filter((_, i) => i % 2 === 0);
+  const bottom = flat.filter((_, i) => i % 2 === 1);
+  return [...top, ...bottom];
 }
 
 /** Costs that depend on the set of tiles alone, worked out once per search. */
@@ -74,12 +104,15 @@ function tables(tiles: readonly Tile[]): Tables {
 }
 
 /**
- * Exact search, one grid row at a time. A row's cost depends on the tiles already placed (for inversions) and on the
+ * Exact search over tiles already in `sortedTiles` order, one grid row at a time. A row's cost depends on the tiles already placed (for inversions) and on the
  * previous row's tiles (for the pairs between rows), so the state is (placed set, previous row's left tile, previous
  * row's right tile). A `row` or `column` hotbar is a chain of rows of one tile, joined east to west or north to south.
  * `two-columns` rows hold two tiles; with an odd count the last row has only its left tile.
+ *
+ * The previous row's tiles are always in the placed set, so a placed set holds one state per choice of them rather than
+ * one per pair of tiles. That keeps 16 tiles in two columns to a few million states. `ids` maps a state to its slot.
  */
-function search(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
+export function searchOrder(tiles: readonly Tile[], shape: Exclude<HotbarShape, 'two-rows'>): Tile[] {
   const n = tiles.length;
   if (n < 2) return [...tiles];
   const { pair, higherClass, sameClassGreater, bits } = tables(tiles);
@@ -88,22 +121,43 @@ function search(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
   const across = pair(1, 3);
   const none = n;
   const w = n + 1;
-  // A row of one tile has no right tile, so its state has no room for one.
-  const rights = width === 1 ? 1 : w;
-  const noRight = width === 1 ? 0 : none;
   const full = (1 << n) - 1;
-  const id = (placed: number, left: number, right: number): number => (placed * w + left) * rights + right;
-  const cost = new Float64Array((1 << n) * w * rights).fill(Infinity);
+  /** The tiles a previous row can end in: those placed, or `none` before any is. */
+  const members = (placed: number): number => Math.max(bits[placed]!, 1);
+  /** Slots per left tile: one per right tile, plus `none` for a last row of one tile. A row of one tile has no right tile. */
+  const rightSlots = (placed: number): number => (width === 1 ? 1 : members(placed) + 1);
+  /** Placed sets that no row ends on get no slots: with two tiles to a row, only even counts, and the full set. */
+  const slots = (placed: number): number => (width === 2 && bits[placed]! % 2 === 1 && placed !== full ? 0 : members(placed) * rightSlots(placed));
+  const base = new Int32Array(full + 2);
+  for (let placed = 0; placed <= full; placed++) base[placed + 1] = base[placed]! + slots(placed);
+  const rank = (placed: number, tile: number): number => (tile === none ? 0 : bits[placed & ((1 << tile) - 1)]!);
+  const id = (placed: number, left: number, right: number): number =>
+    base[placed]! + rank(placed, left) * rightSlots(placed) + (width === 1 ? 0 : right === none ? (placed === 0 ? 0 : members(placed)) : rank(placed, right));
+  const cost = new Float64Array(base[full + 1]!).fill(Infinity);
   const parent = new Int32Array(cost.length).fill(-1);
-  const start = id(0, none, noRight);
+  const leftOf = new Uint8Array(cost.length);
+  const rightOf = new Uint8Array(cost.length);
+  const start = id(0, none, none);
   cost[start] = 0;
+  const set = (state: number, from: number, left: number, right: number, value: number): void => {
+    cost[state] = value;
+    parent[state] = from;
+    leftOf[state] = left;
+    rightOf[state] = right;
+  };
+  /** The tiles of the placed set the loop is on, in order. */
+  const prev = new Int32Array(w);
   /** Inversions caused by adding `tile` after the tiles in `placed`. */
   const inversions = (placed: number, tile: number): number =>
     bits[placed & higherClass[tile]!]! * CLASS_INVERSION + bits[placed & sameClassGreater[tile]!]! * VALUE_INVERSION;
   for (let placed = 0; placed < full; placed += 1) {
     // Two-tile rows are the only way to add tiles in twos, so odd masks are reachable only as the end.
     if (width === 2 && bits[placed]! % 2 === 1) continue;
-    const first = id(placed, 0, 0);
+    const first = base[placed]!;
+    const count = members(placed);
+    if (placed === 0) prev[0] = none;
+    else for (let i = 0, rest = placed; rest; rest &= rest - 1) prev[i++] = 31 - Math.clz32(rest & -rest);
+    const rs = rightSlots(placed);
     for (let a = 0; a < n; a++) {
       if ((placed >> a) & 1) continue;
       const withA = placed | (1 << a);
@@ -112,19 +166,17 @@ function search(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
         // A row of one tile: just a left tile.
         let best = Infinity;
         let from = -1;
-        for (let left = 0; left <= n; left++) {
-          for (let right = 0; right < rights; right++) {
-            const here = cost[first + left * rights + right]!;
+        for (let li = 0; li < count; li++) {
+          for (let ri = 0; ri < rs; ri++) {
+            const slot = first + li * rs + ri;
+            const here = cost[slot]!;
             if (here === Infinity) continue;
-            const c = here + down[left * w + a]!;
-            if (c < best) (best = c), (from = first + left * rights + right);
+            const c = here + down[prev[li]! * w + a]!;
+            if (c < best) (best = c), (from = slot);
           }
         }
-        const state = id(withA, a, noRight);
-        if (best + aCost < cost[state]!) {
-          cost[state] = best + aCost;
-          parent[state] = from;
-        }
+        const state = id(withA, a, none);
+        if (best + aCost < cost[state]!) set(state, from, a, none, best + aCost);
         continue;
       }
       for (let b = 0; b < n; b++) {
@@ -133,36 +185,35 @@ function search(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
         // The cheapest previous row to put this one under.
         let best = Infinity;
         let from = -1;
-        for (let left = 0; left <= n; left++) {
-          const lc = down[left * w + a]!;
-          for (let right = 0; right <= n; right++) {
-            const here = cost[first + left * w + right]!;
+        for (let li = 0; li < count; li++) {
+          const lc = down[prev[li]! * w + a]!;
+          for (let ri = 0; ri < count; ri++) {
+            const slot = first + li * rs + ri;
+            const here = cost[slot]!;
             if (here === Infinity) continue;
-            const c = here + lc + down[right * w + b]!;
-            if (c < best) (best = c), (from = first + left * w + right);
+            const c = here + lc + down[prev[ri]! * w + b]!;
+            if (c < best) (best = c), (from = slot);
           }
         }
         if (from < 0) continue;
         const state = id(withA | (1 << b), a, b);
-        if (best + row < cost[state]!) {
-          cost[state] = best + row;
-          parent[state] = from;
-        }
+        if (best + row < cost[state]!) set(state, from, a, b, best + row);
       }
     }
   }
   let best = -1;
   for (let left = 0; left < n; left++) {
-    for (let right = 0; right < rights; right++) {
+    for (let right = 0; right <= (width === 1 ? none : n); right++) {
+      if (width === 1 && right !== none) continue;
       const state = id(full, left, right);
       if (cost[state]! < (best < 0 ? Infinity : cost[best]!)) best = state;
     }
   }
   const rows: Tile[][] = [];
   for (let state = best; state !== start; state = parent[state]!) {
-    const right = state % rights;
-    const left = Math.floor(state / rights) % w;
-    rows.push(right === noRight ? [tiles[left]!] : [tiles[left]!, tiles[right]!]);
+    const left = leftOf[state]!;
+    const right = rightOf[state]!;
+    rows.push(right === none ? [tiles[left]!] : [tiles[left]!, tiles[right]!]);
   }
   return rows.reverse().flat();
 }

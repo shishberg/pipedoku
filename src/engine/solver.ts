@@ -86,9 +86,13 @@ interface Search {
   found: number;
   rng: Rng | null;
   first: Uint16Array | null;
+  nodes: number;
+  /** The search gives up once it has visited this many nodes. */
+  maxNodes: number;
 }
 
 function dfs(s: Search, cands: Uint16Array): void {
+  if (++s.nodes > s.maxNodes) return;
   const m = s.m;
   let best = -1;
   let bestCount = 99;
@@ -118,13 +122,13 @@ function dfs(s: Search, cands: Uint16Array): void {
     s.ws.inQueue.fill(0);
     enqueue(s.ws, best);
     if (propagate(m, s.ws, child)) dfs(s, child);
-    if (s.found >= s.limit) return;
+    if (s.found >= s.limit || s.nodes > s.maxNodes) return;
   }
 }
 
-function run(spec: Grid, givens: readonly (Tile | null)[], limit: number, rng: Rng | null): Search {
+function run(spec: Grid, givens: readonly (Tile | null)[], limit: number, rng: Rng | null, maxNodes = Infinity): Search {
   const m = getModel(spec);
-  const s: Search = { m, ws: newWorkspace(m), limit, found: 0, rng, first: null };
+  const s: Search = { m, ws: newWorkspace(m), limit, found: 0, rng, first: null, nodes: 0, maxNodes };
   const cands = initialCandidates(m, givens);
   if (cands === null) return s;
   for (let i = 0; i < m.cells; i++) enqueue(s.ws, i);
@@ -142,4 +146,13 @@ export function randomSolution(spec: Grid, rng: Rng): Tile[] | null {
   const s = run(spec, new Array<Tile | null>(spec.size * spec.size).fill(null), 1, rng);
   if (s.first === null) return null;
   return Array.from(s.first, (mask) => s.m.tiles[lowestBitIndex(mask)]!);
+}
+
+/**
+ * One random full solution that keeps `givens`, or null when there is none or the search visits more than `maxNodes` nodes first.
+ * The node count, not a clock, bounds the work, so the result depends only on the rng.
+ */
+export function randomCompletion(spec: Grid, givens: readonly (Tile | null)[], rng: Rng, maxNodes: number): Tile[] | null {
+  const s = run(spec, givens, 1, rng, maxNodes);
+  return s.first === null ? null : Array.from(s.first, (mask) => s.m.tiles[lowestBitIndex(mask)]!);
 }

@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { encodeShare } from '../src/game/share';
 import { TIER_IDS, TIERS } from '../src/engine/tiers';
-import { board, hotbarOrder, openGame, PINNED_DATE, settle, slot, test } from './helpers';
+import { board, hotbarOrder, openGame, PINNED_DATE, settle, slot, test, unlockNightmare } from './helpers';
 
 interface Viewport {
   width: number;
@@ -14,6 +14,8 @@ interface Viewport {
   expertColumns?: 1 | 2;
   /** The header's top lines up with the board and the hotbar. */
   alignedTops?: true;
+  /** Nightmare is also checked here: its 16 slots only fit at 40 px or more at the viewports with room for them. */
+  nightmare?: true;
   /** Whether the top bar is checked on the daily puzzle, the shared puzzle, or both. */
   topBar?: ('daily' | 'shared')[];
 }
@@ -27,16 +29,16 @@ const VIEWPORTS: Viewport[] = [
   { width: 900, height: 500, layout: 'row', leastBoard: 400 },
   { width: 915, height: 412, layout: 'row', expertColumns: 2 },
   { width: 1024, height: 600, layout: 'row', leastBoard: 480 },
-  { width: 1280, height: 680, layout: 'row', leastBoard: 560, alignedTops: true },
-  { width: 1280, height: 720, layout: 'row', expertColumns: 1 },
-  { width: 1280, height: 800, layout: 'row' },
+  { width: 1280, height: 680, layout: 'row', leastBoard: 560, alignedTops: true, nightmare: true },
+  { width: 1280, height: 720, layout: 'row', expertColumns: 1, nightmare: true },
+  { width: 1280, height: 800, layout: 'row', nightmare: true, topBar: ['daily'] },
   { width: 1440, height: 800, layout: 'row', leastBoard: 560, expertColumns: 1, alignedTops: true, topBar: ['shared'] },
   { width: 1440, height: 900, layout: 'row' },
   { width: 320, height: 640, layout: 'column', topBar: ['shared'] },
-  { width: 320, height: 740, layout: 'column', topBar: ['daily'] },
+  { width: 320, height: 740, layout: 'column', topBar: ['daily'], nightmare: true },
   { width: 360, height: 740, layout: 'column', topBar: ['shared'] },
-  { width: 375, height: 667, layout: 'column', topBar: ['shared'] },
-  { width: 375, height: 740, layout: 'column', topBar: ['daily'] },
+  { width: 375, height: 667, layout: 'column', topBar: ['shared'], nightmare: true },
+  { width: 375, height: 740, layout: 'column', topBar: ['daily'], nightmare: true },
   { width: 390, height: 844, layout: 'column' },
   { width: 430, height: 932, layout: 'column' },
   { width: 1024, height: 768, layout: 'column' },
@@ -90,7 +92,7 @@ for (const v of VIEWPORTS) {
   test.describe(named(v), () => {
     test.use({ viewport: { width: v.width, height: v.height } });
 
-    for (const tier of TIER_IDS) {
+    for (const tier of TIER_IDS.filter((t) => t !== 'nightmare' || v.nightmare)) {
       test(`${tier}: ${v.layout} layout, and the title, board and hotbar fit without scrolling`, async ({ page }) => {
         const m = await measured(page, tier);
         expect(m.layout).toBe(v.layout);
@@ -148,12 +150,13 @@ for (const v of VIEWPORTS) {
 
     for (const mode of v.topBar ?? []) {
       test(`the title and the five icon buttons fit the top bar, ${mode === 'shared' ? 'with the shared label' : 'with the tier buttons'}`, async ({ page }) => {
+        if (v.nightmare) await unlockNightmare(page);
         const puzzle = await openGame(page);
         if (mode === 'shared') {
           await page.goto(`/#${encodeShare({ puzzle, origin: { tier: 'easy', date: PINNED_DATE } })}`);
           await expect(page.locator('[data-shared-label]')).toBeVisible();
         }
-        await expectTopBarFits(page);
+        await expectTopBarFits(page, v.nightmare ? TIER_IDS : TIER_IDS.filter((t) => t !== 'nightmare'));
       });
     }
   });
@@ -162,8 +165,8 @@ for (const v of VIEWPORTS) {
 const ICONS = ['[data-undo]', '[data-redo]', '[data-reset]', '[data-share]', '[data-theme-toggle]'];
 
 /** Every control in the top bar is inside the bar and the viewport, none overlap, the icon buttons share one row and the title is on one line. */
-async function expectTopBarFits(page: Page): Promise<void> {
-  await expect(page.locator('[data-value]')).toHaveText(['Easy', 'Medium', 'Hard', 'Expert']);
+async function expectTopBarFits(page: Page, tiers: readonly (typeof TIER_IDS)[number][]): Promise<void> {
+  await expect(page.locator('[data-value]')).toHaveText(tiers.map((t) => t[0]!.toUpperCase() + t.slice(1)));
   const m = await page.evaluate(
     ({ selectors }) => {
       const rect = (e: Element) => {
@@ -179,7 +182,7 @@ async function expectTopBarFits(page: Page): Promise<void> {
         inner: window.innerWidth,
       };
     },
-    { selectors: ['h1', ...TIER_IDS.map((t) => `[data-value="${t}"]`), ...ICONS] },
+    { selectors: ['h1', ...tiers.map((t) => `[data-value="${t}"]`), ...ICONS] },
   );
   expect(m.scroll).toBeLessThanOrEqual(m.inner);
   expect(m.title.height).toBeLessThan(m.title.fontSize * 1.5);
@@ -209,6 +212,40 @@ for (const v of narrow) {
       // The selected button sits a few pixels lower, so compare with a tolerance.
       expect(Math.max(...m.map((b) => b.top)) - Math.min(...m.map((b) => b.top))).toBeLessThan(6);
       expect(m.some((b) => b.clipped)).toBe(false);
+    });
+
+    test('with Nightmare unlocked the five tier buttons wrap and none clips its label', async ({ page }) => {
+      await unlockNightmare(page);
+      await openGame(page);
+      const m = await page.locator('[data-value]').evaluateAll((els) =>
+        els.map((e) => ({ clipped: e.scrollWidth > e.clientWidth, right: e.getBoundingClientRect().right })),
+      );
+      expect(m).toHaveLength(5);
+      expect(m.some((b) => b.clipped)).toBe(false);
+      expect(Math.max(...m.map((b) => b.right))).toBeLessThanOrEqual(v.width);
+    });
+
+    test('Nightmare puts its 16 slots in two rows of 8 that are easy to tap', async ({ page }) => {
+      const m = await measured(page, 'nightmare');
+      const { slots } = m;
+      expect(rowsOf(slots)).toBe(2);
+      expect(slots.slice(0, 8).every((s) => Math.round(s.top) === Math.round(slots[0]!.top))).toBe(true);
+      expect(slots.slice(8).every((s) => Math.round(s.top) === Math.round(slots[8]!.top))).toBe(true);
+      expect(slots[8]!.top).toBeGreaterThan(slots[0]!.bottom);
+      for (const s of slots) expect(s.width).toBeGreaterThanOrEqual(v.width === 320 ? 28 : 32);
+      expect(m.scrollW).toBeLessThanOrEqual(m.w);
+      expect(m.scrollH).toBeLessThanOrEqual(m.h);
+      for (const box of [m.board, m.hotbar]) {
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(m.w);
+        expect(box.bottom).toBeLessThanOrEqual(m.h);
+      }
+      expect(m.board.bottom).toBeLessThanOrEqual(m.hotbar.top);
+    });
+
+    test('Nightmare advertises digit keys 1 to 9 and 0 for the first ten slots', async ({ page }) => {
+      await measured(page, 'nightmare');
+      await expect(page.locator('svg[role="grid"]')).toHaveAttribute('aria-keyshortcuts', /1 2 3 4 5 6 7 8 9 0$/);
     });
 
     test('Expert puts all its slots in one row', async ({ page }) => {

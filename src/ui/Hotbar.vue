@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string | number">
 /**
- * A row of square slots. Slots share the width evenly, so up to ten fit one row from 320px up.
+ * A row of square slots. Slots share the width evenly, so up to ten fit one row from 320px up. With `--hotbar-columns` set to half the slots, 16 wrap into two rows.
  * Pointer and touch handling belongs to the host: the slots report presses and activations.
  * The host sets `--hotbar-width` and `--hotbar-gap` (the gap between slots, which is also the padding) on any ancestor, and can set `--hotbar-columns` and `--slot-max` to resize it.
  * Slots are keyed by their item, so a reorder moves the buttons (and keyboard focus) with their items. Items must be distinct.

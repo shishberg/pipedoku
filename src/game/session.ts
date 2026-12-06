@@ -33,6 +33,8 @@ export interface Session {
   /** The selected tier. In shared mode it is the tier that `select` returns to. */
   readonly tier: TierId;
   readonly view: View;
+  /** The tiers the player may select, in order. Nightmare is listed only once a daily Expert puzzle has been solved. */
+  readonly tiers: readonly TierId[];
   /** Tiers whose puzzle has been solved today. */
   readonly solvedTiers: readonly TierId[];
   /** Shows the daily game of `tier` and leaves shared mode. */
@@ -55,7 +57,11 @@ export function createSession(
   store: Store = browserStore(),
   onNewDay: () => void = () => window.location.reload(),
 ): Session {
-  const tier = shallowRef<TierId>(store.lastTier() ?? 'easy');
+  const nightmareUnlocked = shallowRef(store.nightmareUnlocked());
+  const selectable = (t: TierId): boolean => t !== 'nightmare' || nightmareUnlocked.value;
+  const tiers = computed(() => TIER_IDS.filter(selectable));
+  const last = store.lastTier();
+  const tier = shallowRef<TierId>(last !== null && selectable(last) ? last : 'easy');
   /** A tier absent from the map is loading or not yet asked for. */
   const loads = shallowReactive(new Map<TierId, Game | 'failed'>());
   const solvedToday = shallowReactive(new Set<TierId>());
@@ -70,6 +76,13 @@ export function createSession(
     return game;
   }
 
+  /** Only a daily Expert game calls this: a shared link never unlocks anything. */
+  function unlockNightmare(): void {
+    if (nightmareUnlocked.value) return;
+    store.unlockNightmare();
+    nightmareUnlocked.value = true;
+  }
+
   /** `solvedToday` keeps a tier's check after the board is reset, so the stored `solved` flag says "solved at some point today". */
   function adopt(t: TierId, puzzle: Puzzle, saved: Progress | null): void {
     if (saved?.solved) solvedToday.add(t);
@@ -77,6 +90,7 @@ export function createSession(
       t,
       play(puzzle, saved?.walls, (game) => {
         if (game.locked) solvedToday.add(t);
+        if (t === 'expert' && solvedToday.has(t)) unlockNightmare();
         store.save(day, t, { puzzle, walls: game.board, solved: solvedToday.has(t) });
       }),
     );
@@ -86,6 +100,7 @@ export function createSession(
   function restore(): void {
     store.prune(day);
     for (const t of TIER_IDS) {
+      if (!selectable(t)) continue;
       const saved = store.load(day, t);
       if (saved !== null) adopt(t, saved.puzzle, saved);
     }
@@ -102,6 +117,7 @@ export function createSession(
   const hasGame = (t: TierId): boolean => typeof loads.get(t) === 'object';
 
   function select(next: TierId): void {
+    if (!selectable(next)) return;
     store.setLastTier(next);
     if (today() !== day) return onNewDay();
     shared.value = null;
@@ -137,6 +153,9 @@ export function createSession(
     },
     get view() {
       return view.value;
+    },
+    get tiers() {
+      return tiers.value;
     },
     get solvedTiers() {
       return solvedTiers.value;

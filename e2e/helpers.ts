@@ -1,7 +1,7 @@
 import { expect, test as base, type Browser, type BrowserContext, type BrowserContextOptions, type CDPSession, type Locator, type Page } from '@playwright/test';
 import type { DailyPuzzle, Puzzle } from '../src/engine/puzzle';
 import type { TierId } from '../src/engine/tiers';
-import { gameKey, SHARED_KEY } from '../src/game/storage';
+import { gameKey, NIGHTMARE_KEY, SHARED_KEY } from '../src/game/storage';
 import { cellsFitting, must, openCells } from './puzzle';
 
 /** The Vite mode the e2e server and the screenshot script run in; it is not `development`, so the dev date control stays off. */
@@ -81,8 +81,12 @@ export async function savedPuzzle(page: Page, tier: TierId = 'easy', date = PINN
 export const sharedSlot = (page: Page): Promise<{ code: string; walls: string[]; solved: boolean }> =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), SHARED_KEY);
 
-/** Opens the game, optionally on another tier, and returns that tier's puzzle once it is stored. */
+/** Unlocks Nightmare in this page's storage from its first load on, the way a player who solved Expert has it. Call before `goto`. */
+export const unlockNightmare = async (page: Page): Promise<void> => void (await page.addInitScript((key) => localStorage.setItem(key, '1'), NIGHTMARE_KEY));
+
+/** Opens the game, optionally on another tier (unlocking Nightmare first), and returns that tier's puzzle once it is stored. */
 export async function openGame(page: Page, tier: TierId = 'easy'): Promise<DailyPuzzle> {
+  if (tier === 'nightmare') await unlockNightmare(page);
   await page.goto('/');
   if (tier !== 'easy') await tierButton(page, tier).click();
   return savedPuzzle(page, tier);

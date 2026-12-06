@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { dailyPuzzle, dailySeed, generateDaily, localDateString, versionFor, VERSIONS } from './daily';
 import { generate } from './generator';
-import type { TierId } from './tiers';
+import { grade } from './grader';
+import { countSolutions } from './solver';
+import { hasTranslationSymmetry } from './symmetry';
+import { TIERS, type TierId } from './tiers';
 
 const enc = (t: readonly (number | null)[]): string => t.map((v) => (v === null ? '.' : v.toString(16))).join('');
 
@@ -129,5 +132,33 @@ describe('v3 output is locked', () => {
     expect(enc(p.givens)).toBe(givens);
     expect(enc(p.solution)).toBe(solution);
     expect(used).toBe(pattern);
+  }, 60_000);
+});
+
+/** Nightmare's output on the version in force on each date. Same rule as the versions above: a change to it goes into a new version. */
+const NIGHTMARE_LOCK: [string, TierId, string, string, string, string | null][] = [
+  ['2026-12-06','nightmare','0123456789abcdef','.3........d......6a.0......8..be......6.d.....4........4.........f............8.0.....f..4...........9..c.6..0....5...9.....3......0.....b...3....f..7.d..a...........4..1.....a.e............5.........6........4.....e.7......c5..d......3.17......c........9.','43852be97ad06fc196ad043c52f817bee92f816bd07ac543bc07a8543e96fd122fe96ad143c57b8007be96f8143d52ac8143e97ac56bd02fa852fe96bd143c076ad07fc52b8143e952fc17bd06ae9438d07bc543812fe96afe943d12ac07b8567bc143806fe92ad5143852ae97bc06fdc56ad02fe943817b3d16bc07f852ae94','rot90'],
+  ['2027-03-15','nightmare','0123456789abcdef','.7.................43..........e.......f................f.a...3.....1......2..c....8.9...d7..........0.5...........b...154...e....e...829...d...........a.5..........ad...1.4....e..5......1.....5...7.3................0.......4..........fc.................0.','97c3d54016eabf82a9543d7c2bf8016e801543bfc296ead76c01782bfea9543dbf8016ead54297c3016829543d7eabfcea96c01543d782bf782bfc01543d6ea916eabf8297c3d5402bfc016ea9543d78c2bfead780154396fea9543d6c01782bd54297c3bf8016ea3d7eabf8016c295443d78296eabfc015543d6ea9782bfc01','rot90'],
+];
+
+describe('nightmare', () => {
+  it.each(NIGHTMARE_LOCK)('output is locked: %s %s', (date, tier, tiles, givens, solution, pattern) => {
+    const { puzzle: p, pattern: used } = generateDaily(date, tier);
+    expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);
+    expect(enc(p.givens)).toBe(givens);
+    expect(enc(p.solution)).toBe(solution);
+    expect(used).toBe(pattern);
+  }, 60_000);
+
+  it('is a 16x16 puzzle with all 16 tiles and one solution that the tier\'s rules find', () => {
+    const p = dailyPuzzle('2026-12-06', 'nightmare');
+    expect(p.size).toBe(16);
+    expect(p.tiles).toEqual(Array.from({ length: 16 }, (_, i) => i));
+    expect(p.givens).toHaveLength(256);
+    expect(countSolutions(p, p.givens, 2)).toBe(1);
+    const r = grade(p, TIERS.nightmare.rules);
+    expect(r.solved).toBe(true);
+    expect(r.tiles).toEqual(p.solution);
+    expect(hasTranslationSymmetry(p.solution, 16)).toBe(false);
   }, 60_000);
 });

@@ -1,9 +1,9 @@
 import type { RuleId } from './grader';
 import { tilesOfClasses, type Tile, type TileClass } from './tiles';
 
-export type TierId = 'easy' | 'medium' | 'hard' | 'expert';
+export type TierId = 'easy' | 'medium' | 'hard' | 'expert' | 'nightmare';
 
-export const TIER_IDS: readonly TierId[] = ['easy', 'medium', 'hard', 'expert'];
+export const TIER_IDS: readonly TierId[] = ['easy', 'medium', 'hard', 'expert', 'nightmare'];
 
 export interface TierSpec {
   size: number;
@@ -13,6 +13,8 @@ export interface TierSpec {
   rules: readonly RuleId[];
   /** Givens are never removed below this count, so easier tiers stay friendly. */
   minGivens: number;
+  /** How the generator makes the full solution it removes givens from: a random search, or the walk in `walk.ts` for sizes the search cannot solve. */
+  solution: 'search' | 'walk';
 }
 
 export const TIERS: Record<TierId, TierSpec> = {
@@ -26,6 +28,7 @@ export const TIERS: Record<TierId, TierSpec> = {
     ],
     rules: ['edge', 'single', 'hidden'],
     minGivens: 14,
+    solution: 'search',
   },
   medium: {
     size: 8,
@@ -37,6 +40,7 @@ export const TIERS: Record<TierId, TierSpec> = {
     ],
     rules: ['edge', 'single', 'hidden', 'agree'],
     minGivens: 0,
+    solution: 'search',
   },
   hard: {
     size: 9,
@@ -48,6 +52,7 @@ export const TIERS: Record<TierId, TierSpec> = {
     ],
     rules: ['edge', 'single', 'hidden', 'agree'],
     minGivens: 0,
+    solution: 'search',
   },
   expert: {
     size: 10,
@@ -59,11 +64,25 @@ export const TIERS: Record<TierId, TierSpec> = {
     ],
     rules: ['edge', 'single', 'hidden', 'agree', 'subset'],
     minGivens: 0,
+    solution: 'search',
+  },
+  nightmare: {
+    size: 16,
+    sets: [['empty', 'cross', 'stub', 'straight', 'L', 'T']],
+    rules: ['edge', 'single', 'hidden', 'agree', 'subset'],
+    minGivens: 0,
+    solution: 'walk',
   },
 };
 
 const tileLists = (tier: TierId): Tile[][] => TIERS[tier].sets.map((s) => tilesOfClasses(s));
-const TILE_SETS: Record<TierId, readonly Tile[][]> = { easy: tileLists('easy'), medium: tileLists('medium'), hard: tileLists('hard'), expert: tileLists('expert') };
+const TILE_SETS: Record<TierId, readonly Tile[][]> = {
+  easy: tileLists('easy'),
+  medium: tileLists('medium'),
+  hard: tileLists('hard'),
+  expert: tileLists('expert'),
+  nightmare: tileLists('nightmare'),
+};
 
 /** A tier's allowed tile sets as sorted tile lists, in the order of `TIERS[tier].sets`. */
 export const tierTileSets = (tier: TierId): readonly Tile[][] => TILE_SETS[tier];

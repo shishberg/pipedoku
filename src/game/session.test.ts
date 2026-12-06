@@ -408,3 +408,145 @@ describe('createSession', () => {
     });
   });
 });
+
+describe('Nightmare', () => {
+  const date = '2026-12-06';
+  const expert = fixturePuzzle('expert', 'session-nightmare-expert');
+  const nightmare = fixturePuzzle('nightmare', 'session-nightmare');
+  const solvedBoard = (p: typeof expert) => {
+    const game = createGame(p);
+    solve(game);
+    return game.board;
+  };
+  const sessionOn = (backend = memoryBackend()) => {
+    const { loader, pending } = manualLoader();
+    return { s: createSession(loader, () => date, createStore(backend)), pending, backend };
+  };
+  const saveSolved = (backend: ReturnType<typeof memoryBackend>, tier: 'expert' | 'nightmare', p: typeof expert) =>
+    createStore(backend).save(date, tier, { puzzle: p, walls: solvedBoard(p), solved: true });
+
+  describe('while locked', () => {
+    it('offers the four standard tiers', () => {
+      expect(sessionOn().s.tiers).toEqual(['easy', 'medium', 'hard', 'expert']);
+    });
+
+    it('falls back to Easy when Nightmare was the last tier', () => {
+      const backend = memoryBackend();
+      createStore(backend).setLastTier('nightmare');
+      const { s, pending } = sessionOn(backend);
+      expect(s.tier).toBe('easy');
+      s.select(s.tier);
+      expect(pending[0]).toMatchObject({ tier: 'easy' });
+    });
+
+    it('ignores a select, loads nothing and keeps the remembered tier', () => {
+      const backend = memoryBackend();
+      const { s, pending } = sessionOn(backend);
+      s.select('hard');
+      s.select('nightmare');
+      expect(s.tier).toBe('hard');
+      expect(pending.map((p) => p.tier)).toEqual(['hard']);
+      expect(createStore(backend).lastTier()).toBe('hard');
+    });
+
+    it('restores no saved Nightmare game and never lists it as solved', () => {
+      const backend = memoryBackend();
+      saveSolved(backend, 'nightmare', nightmare);
+      const { s } = sessionOn(backend);
+      expect(s.solvedTiers).toEqual([]);
+      s.select('nightmare');
+      expect(s.view.game).toBeNull();
+      expect(s.tier).toBe('easy');
+    });
+
+    it('does not unlock from a solved shared Expert link or a solved shared Nightmare link', () => {
+      const backend = memoryBackend();
+      const { s } = sessionOn(backend);
+      for (const p of [expert, nightmare]) {
+        s.openShared(encodeShare({ puzzle: p, origin: { tier: p.tier, date } }));
+        solve(s.view.game!, p.solution);
+        expect(s.view.game?.locked).toBe(true);
+      }
+      expect(s.tiers).toEqual(['easy', 'medium', 'hard', 'expert']);
+      expect(createStore(backend).nightmareUnlocked()).toBe(false);
+      expect(s.solvedTiers).toEqual([]);
+    }, 30_000);
+  });
+
+  describe('unlocking', () => {
+    it('happens when the daily Expert puzzle is solved, at once and for good', async () => {
+      const backend = memoryBackend();
+      const { s, pending } = sessionOn(backend);
+      s.select('expert');
+      pending[0]!.resolve(expert);
+      await flush();
+      expect(s.tiers).not.toContain('nightmare');
+      solve(s.view.game!);
+      expect(s.tiers).toEqual(['easy', 'medium', 'hard', 'expert', 'nightmare']);
+      expect(createStore(backend).nightmareUnlocked()).toBe(true);
+      expect(sessionOn(backend).s.tiers).toContain('nightmare');
+    }, 30_000);
+
+    it('happens when Expert solved earlier today is restored from storage', () => {
+      const backend = memoryBackend();
+      saveSolved(backend, 'expert', expert);
+      const { s } = sessionOn(backend);
+      expect(s.tiers).toContain('nightmare');
+      expect(createStore(backend).nightmareUnlocked()).toBe(true);
+    }, 30_000);
+
+    it('happens when the stored Expert board is solved even though its solved flag was never saved', () => {
+      const backend = memoryBackend();
+      createStore(backend).save(date, 'expert', { puzzle: expert, walls: solvedBoard(expert), solved: false });
+      expect(sessionOn(backend).s.tiers).toContain('nightmare');
+    }, 30_000);
+
+    it('does not happen for an unsolved Expert game', () => {
+      const backend = memoryBackend();
+      createStore(backend).save(date, 'expert', { puzzle: expert, walls: createGame(expert).board, solved: false });
+      expect(sessionOn(backend).s.tiers).not.toContain('nightmare');
+    });
+
+    it('keeps working when storage throws', async () => {
+      const { loader, pending } = manualLoader();
+      const s = createSession(loader, () => date, createStore(throwingBackend()));
+      s.select('expert');
+      pending[0]!.resolve(expert);
+      await flush();
+      solve(s.view.game!);
+      expect(s.tiers).toContain('nightmare');
+    }, 30_000);
+  });
+
+  describe('once unlocked', () => {
+    const unlocked = () => {
+      const backend = memoryBackend();
+      createStore(backend).unlockNightmare();
+      return backend;
+    };
+
+    it('remembers Nightmare as the last tier', () => {
+      const backend = unlocked();
+      createStore(backend).setLastTier('nightmare');
+      expect(sessionOn(backend).s.tier).toBe('nightmare');
+    });
+
+    it('selects, loads and restores the Nightmare game and lists it as solved', () => {
+      const backend = unlocked();
+      saveSolved(backend, 'nightmare', nightmare);
+      const { s, pending } = sessionOn(backend);
+      expect(s.solvedTiers).toEqual(['nightmare']);
+      s.select('nightmare');
+      expect(s.tier).toBe('nightmare');
+      expect(s.view.game?.puzzle).toEqual(nightmare);
+      expect(pending).toHaveLength(0);
+      expect(createStore(backend).lastTier()).toBe('nightmare');
+    }, 30_000);
+
+    it('asks the loader for the day\'s Nightmare puzzle when none is saved', () => {
+      const { s, pending } = sessionOn(unlocked());
+      s.select('nightmare');
+      expect(pending[0]).toMatchObject({ tier: 'nightmare', date });
+    });
+  });
+});

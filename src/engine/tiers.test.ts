@@ -13,8 +13,8 @@ describe('tier specs', () => {
     });
   }
 
-  it('lists the four tiers from easiest to hardest', () => {
-    expect([...TIER_IDS]).toEqual(['easy', 'medium', 'hard', 'expert']);
+  it('lists the five tiers from easiest to hardest', () => {
+    expect([...TIER_IDS]).toEqual(['easy', 'medium', 'hard', 'expert', 'nightmare']);
   });
 
   it('adds the agree rule in Medium, the subset rule in Expert, and uses the probe rule in no tier', () => {
@@ -25,8 +25,19 @@ describe('tier specs', () => {
     for (const tier of TIER_IDS) expect(TIERS[tier].rules).not.toContain('probe');
   });
 
-  it('sizes the tiers 8, 8, 9, 10', () => {
-    expect(TIER_IDS.map((t) => TIERS[t].size)).toEqual([8, 8, 9, 10]);
+  it('sizes the tiers 8, 8, 9, 10, 16', () => {
+    expect(TIER_IDS.map((t) => TIERS[t].size)).toEqual([8, 8, 9, 10, 16]);
+  });
+
+  it('gives Nightmare the one set of all six classes and the rules of Expert', () => {
+    expect(TIERS.nightmare.sets).toEqual([['empty', 'cross', 'stub', 'straight', 'L', 'T']]);
+    expect(tierTileSets('nightmare')).toEqual([Array.from({ length: 16 }, (_, i) => i)]);
+    expect(TIERS.nightmare.rules).toEqual(TIERS.expert.rules);
+    expect(TIERS.nightmare.minGivens).toBe(0);
+  });
+
+  it('finds the starting solution by walking only for Nightmare', () => {
+    expect(TIER_IDS.map((t) => TIERS[t].solution)).toEqual(['search', 'search', 'search', 'search', 'walk']);
   });
 
   it('gives Medium the same sets as Easy, with no givens floor', () => {

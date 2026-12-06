@@ -21,6 +21,9 @@ export function rotate(t: Tile, steps = 1): Tile {
   return ((t << s) | (t >> (4 - s))) & 15;
 }
 
+/** The tile reflected across the main diagonal: north and west swap, south and east swap. */
+export const transpose = (t: Tile): Tile => (hasArm(t, 0) ? W : 0) | (hasArm(t, 3) ? N : 0) | (hasArm(t, 1) ? S : 0) | (hasArm(t, 2) ? E : 0);
+
 export const TILE_CLASSES = ['empty', 'cross', 'stub', 'straight', 'L', 'T'] as const;
 export type TileClass = (typeof TILE_CLASSES)[number];
 

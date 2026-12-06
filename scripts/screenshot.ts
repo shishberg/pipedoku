@@ -2,7 +2,7 @@
 // With --card <path>, it also writes a 1200x800 card image of the same board to that path. The card image is the game
 // board only (no title bar, no hotbar): a 6x4 block of whole cells from the middle of the board, so the 3:2 image has
 // no bars and no partly cut cells.
-// Run: pnpm screenshot [easy|medium|hard|expert] [--date YYYY-MM-DD] [--card <path>]
+// Run: pnpm screenshot [easy|medium|hard|expert|nightmare] [--date YYYY-MM-DD] [--card <path>]
 import { chromium, type Browser } from '@playwright/test';
 import { createServer } from 'vite';
 import { writeFile } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { TIER_IDS, type TierId } from '../src/engine/tiers';
+import { NIGHTMARE_KEY } from '../src/game/storage';
 import { THEME_STORAGE_KEY } from '../src/ui/theme';
 import { cell, E2E_MODE, fill, savedPuzzle, tierButton } from '../e2e/helpers';
 import { openCells } from '../e2e/puzzle';
@@ -52,6 +53,7 @@ async function render(browser: Browser, url: string): Promise<{ block: Buffer; w
     const page = await context.newPage();
     await page.clock.setFixedTime(FROZEN);
     await page.addInitScript((key) => localStorage.setItem(key, 'light'), THEME_STORAGE_KEY);
+    if (TIER === 'nightmare') await page.addInitScript((key) => localStorage.setItem(key, '1'), NIGHTMARE_KEY);
     await page.goto(url);
     await tierButton(page, TIER).click();
     const puzzle = await savedPuzzle(page, TIER, DATE);

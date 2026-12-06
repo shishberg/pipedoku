@@ -10,7 +10,8 @@ import { tilesOfClasses } from './tiles';
 
 describe('tier sets', () => {
   // The generator redraws until a solution has no translation symmetry, so a set whose solutions all have it would never finish.
-  for (const tier of TIER_IDS) {
+  // Nightmare's solutions come from the walk, which `walk.test.ts` covers.
+  for (const tier of TIER_IDS.filter((t) => TIERS[t].solution === 'search')) {
     tierTileSets(tier).forEach((tiles, i) => {
       it(`${tier} set ${TIERS[tier].sets[i]!.join('+')} has solutions without translation symmetry`, () => {
         const rng = createRng(`symmetry-probe:${tier}:${i}`);
@@ -42,9 +43,9 @@ describe('tier sets', () => {
 
 /** Seeds per version and tier: the larger grids take longer to generate. */
 const SEEDS: Record<TierId, number>[] = [
-  { easy: 6, medium: 6, hard: 4, expert: 3 },
-  { easy: 40, medium: 40, hard: 30, expert: 20 },
-  { easy: 10, medium: 10, hard: 10, expert: 6 },
+  { easy: 6, medium: 6, hard: 4, expert: 3, nightmare: 1 },
+  { easy: 40, medium: 40, hard: 30, expert: 20, nightmare: 1 },
+  { easy: 10, medium: 10, hard: 10, expert: 6, nightmare: 2 },
 ];
 
 describe.each(VERSIONS.map((v, i) => [i + 1, v] as const))('generator v%i', (_n, version) => {

@@ -114,6 +114,27 @@ describe('decodeShare accepts whatever it can draw', () => {
     expect(link({ ...big, givens: big.givens.map((g, i) => (i === 0 ? 1 : g)) })).not.toBeNull();
   });
 
+  it('a 16x16 board that uses all 16 tiles, with walls', () => {
+    const tiles = Array.from({ length: 16 }, (_, i) => i);
+    const givens = new Array<number | null>(256).fill(null);
+    // Index 15 sits in both nibble positions, and the last cell is a given.
+    [15, 14, 0, 15, 1].forEach((t, i) => (givens[i * 50] = t));
+    givens[255] = 15;
+    const p: Puzzle = { tier: 'nightmare', size: 16, tiles, givens };
+    const o: ShareOrigin = { tier: 'nightmare', date: '2026-12-06' };
+    expect(decodeShare(encodeShare({ puzzle: p, origin: o }))).toEqual({ puzzle: p, walls: null, origin: o });
+    const walls: Walls = initialBoard(p).map((w, i) => (w === 'ghost' ? (['ghost', 'pipe', 'none'] as const)[i % 3]! : w));
+    expect(decodeShare(encodeShare({ puzzle: p, walls, origin: o }))).toEqual({ puzzle: p, walls, origin: o });
+  });
+
+  it('a link of every size from 4 to 16 whose tile set has that many tiles', () => {
+    for (let size = 4; size <= 16; size++) {
+      const tiles = Array.from({ length: size }, (_, i) => i);
+      const p: Puzzle = { tier: 'hard', size, tiles, givens: new Array(size * size).fill(null) };
+      expect(decodeShare(encodeShare({ puzzle: p, origin })), `size ${size}`).toEqual({ puzzle: p, walls: null, origin });
+    }
+  });
+
   it('walls that disagree with a wall a given fixes, taking the given\'s value', () => {
     const walls = playedWalls(puzzle).slice();
     const given = puzzle.givens.findIndex((g) => g !== null);
@@ -149,7 +170,7 @@ describe('decodeShare rejects', () => {
     expect(decodeShare(withByte(start, 0, () => 0))).toBeNull();
   });
 
-  it.each([3, 13, 0, 255])('a size of %i', (size) => {
+  it.each([3, 17, 0, 255])('a size of %i', (size) => {
     expect(decodeShare(withByte(start, 1, () => size))).toBeNull();
   });
 

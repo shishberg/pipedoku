@@ -5,7 +5,7 @@ import BoardFrame from './components/BoardFrame.vue';
 import PlayArea from './components/PlayArea.vue';
 import ShareMenu, { type ShareKind } from './components/ShareMenu.vue';
 import Stage from './components/Stage.vue';
-import { TIER_IDS, type TierId } from './engine/tiers';
+import type { TierId } from './engine/tiers';
 import { createWorkerLoader, type PuzzleLoader } from './game/loader';
 import { createSession } from './game/session';
 import { codeFromHash, encodeShare, formatShareDate, shareUrl } from './game/share';
@@ -18,9 +18,8 @@ const LABELS: Record<TierId, string> = {
   medium: 'Medium',
   hard: 'Hard',
   expert: 'Expert',
+  nightmare: 'Nightmare',
 };
-
-const tiers = TIER_IDS.map((id) => ({ value: id, label: LABELS[id] }));
 
 const session = createSession(props.loader ?? createWorkerLoader(), props.today, props.store, props.onNewDay);
 session.select(session.tier);
@@ -85,6 +84,15 @@ watch(
   () => session.view.key,
   () => (celebrating.value = null),
 );
+/**
+ * Nightmare is in `session.tiers` the moment the winning Expert puzzle is solved, but its button waits for the celebration, like that tier's check.
+ * Once shown it stays, so a later Expert win does not hide it.
+ */
+const nightmareShown = ref(session.tiers.includes('nightmare'));
+watch([() => session.tiers.includes('nightmare'), celebrating], ([unlocked, playing]) => {
+  if (unlocked && playing === null) nightmareShown.value = true;
+});
+const tiers = computed(() => session.tiers.filter((t) => t !== 'nightmare' || nightmareShown.value).map((id) => ({ value: id, label: LABELS[id] })));
 const onSolved = (): void => {
   const { kind, key } = session.view;
   celebrating.value = kind === 'daily' ? key : null;
@@ -102,7 +110,7 @@ const tier = computed<TierId | null>({
 </script>
 
 <template>
-  <AppShell class="pipedoku" title="Pipedoku">
+  <AppShell class="pipedoku" :class="{ 'five-tiers': tiers.length > 4 }" title="Pipedoku">
     <template #actions>
       <IconButton label="Undo" data-undo :aria-disabled="session.view.game?.canUndo ? undefined : 'true'" @click="session.view.game?.undo()">
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -153,9 +161,9 @@ const tier = computed<TierId | null>({
     2 * var(--space-4) + var(--side-header-width) + var(--board-max) + var(--shadow-x) + var(--hotbar-room) + 2 * var(--space-5)
   );
 }
-/* Below 360 px the four tier buttons share one row instead of wrapping to three and one. */
+/* Below 360 px the four tier buttons share one row instead of wrapping to three and one. Five would not fit: "Nightmare" would clip, so they wrap. */
 @media (max-width: 359px) {
-  .pipedoku {
+  .pipedoku:not(.five-tiers) {
     --segment-basis: 0;
     --segment-padding: 2px;
     --segment-font-size: 0.9em;

@@ -5,6 +5,7 @@ import { randomSolution } from './solver';
 import { hasTranslationSymmetry } from './symmetry';
 import { TIERS, type TierId, type TierSpec } from './tiers';
 import { tileClass, tilesOfClasses, type Tile } from './tiles';
+import { walkedSolution } from './walk';
 import type { DailyPuzzle } from './puzzle';
 
 /** What differs between generator versions. */
@@ -22,7 +23,7 @@ export interface Generated {
 }
 
 /** The most givens a pattern may leave, per tier. */
-export const CAPS: Record<TierId, number> = { easy: 16, medium: 8, hard: 11, expert: 13 };
+export const CAPS: Record<TierId, number> = { easy: 16, medium: 8, hard: 11, expert: 13, nightmare: 48 };
 
 /** Draws one of the spec's tile sets. */
 export function tileSetFor(spec: TierSpec, rng: Rng): Tile[] {
@@ -41,7 +42,7 @@ export function asymmetricSolution(size: number, tiles: Tile[], rng: Rng, maxDra
 }
 
 /**
- * Deterministic per (config, tier, seed). Draws one of the spec's tile sets, then starts from a random full solution without translation symmetry.
+ * Deterministic per (config, tier, seed). Draws one of the spec's tile sets, then starts from a random full solution without translation symmetry (from a search, or from the walk when the spec says so).
  * It tries the patterns that fit the tile set and tier in random order and takes the first whose givens come within the cap. When none does, it
  * drops givens in random order with no pattern and accepts the result even over the cap. Removal stops while the grader's rules still solve the
  * puzzle, at the spec's givens floor. The rules only remove candidates no solution can use and the givens come from a real solution, so a full
@@ -51,7 +52,7 @@ export function generate(config: GeneratorConfig, tier: TierId, seed: string, sp
   const { size, rules, minGivens } = spec;
   const rng = createRng(seed);
   const tiles = tileSetFor(spec, rng);
-  const solution = asymmetricSolution(size, tiles, rng);
+  const solution = spec.solution === 'walk' ? walkedSolution(rng) : asymmetricSolution(size, tiles, rng);
   const classes = [...new Set(tiles.map(tileClass))];
   const context = (cap: number): SearchContext => ({ size, tiles, rules, minGivens, cap, rng, solution });
   const build = (cells: readonly number[], pattern: string | null): Generated => ({

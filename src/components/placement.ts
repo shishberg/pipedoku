@@ -2,7 +2,7 @@ import type { Layout } from '../ui/index.ts';
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import type { Game } from '../game/game';
 import type { Tile } from '../engine/tiles';
-import { hotbarOrder, type HotbarShape } from '../engine/hotbarOrder';
+import { hotbarOrder } from '../engine/hotbarOrder';
 import { pipeMask } from '../engine/board';
 import { useHotbarGeometry } from './hotbarGeometry';
 import { trackGesture } from './pointerGesture';
@@ -33,20 +33,14 @@ function boardAt(x: number, y: number): { onBoard: boolean; cell: number | null 
 }
 
 /**
- * The hotbar's shape for a layout. The two enums use the same words for opposite things: the layout 'row' puts the header beside
- * the content, which leaves the hotbar a column (or two), and every other layout puts the hotbar in a row under the board.
- */
-const hotbarShape = (layout: Layout, columns: number): HotbarShape => (layout !== 'row' ? 'row' : columns === 2 ? 'two-columns' : 'column');
-
-/**
  * Hotbar selection and drag-and-drop for one game. The pointer handling is shared by hotbar slots and board cells.
  * `board` is the element that holds the game's board, which a drag measures a cell from.
  */
 export function usePlacement(game: Game, layout: Readonly<Ref<Layout>>, board: Readonly<Ref<Element | null>>) {
-  /** The hotbar's columns (1 under the board, and in the side layout 1 or, when the window is too short for that, 2) and the custom properties that size it. */
+  /** The hotbar's shape (a row or two rows under the board, one or two columns beside it) and the custom properties that size it. */
   const hotbar = useHotbarGeometry(layout, computed(() => game.puzzle.tiles.length));
   /** The hotbar's tiles in the order on screen: neighbouring slots connect across the walls of its shape, and colours stay grouped. Keys 1 to 9 and 0 pick from this order. */
-  const tiles = computed(() => hotbarOrder(game.puzzle.tiles, hotbarShape(layout.value, hotbar.value.columns)));
+  const tiles = computed(() => hotbarOrder(game.puzzle.tiles, hotbar.value.shape));
   const selected = ref<number | null>(null);
   const preview = shallowRef<DragPreview | null>(null);
   /** The hotbar tile being dragged, and the cell it is over. */

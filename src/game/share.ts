@@ -10,7 +10,7 @@ import type { Tile } from '../engine/tiles';
  * A code is base64url (no padding) of these bytes:
  *
  *     1 byte   format version (1)
- *     1 byte   grid size, 4 to 12
+ *     1 byte   grid size, 4 to 16
  *     2 bytes  tile set: bit t is set when tile t is in the set (big-endian)
  *     1 byte   origin tier code (see TIER_CODES) in the low bits, plus 0x80 when walls follow
  *     2 bytes  origin date: days since 1970-01-01 (big-endian). A date that cannot be stored (before 1970, after 2149 or unreadable) is replaced by the nearest one that can, so a wrong clock changes the label and never the link
@@ -43,7 +43,7 @@ const MAX_DAYS = 0xfffe;
 const DAY_MS = 86_400_000;
 const WALL_STATES: readonly Wall[] = ['ghost', 'pipe', 'none'];
 /** Fixed codes for the origin tier. They are stored in links, so they must never be renumbered when `TIER_IDS` changes. */
-const TIER_CODES: readonly TierId[] = ['easy', 'medium', 'hard', 'expert'];
+const TIER_CODES: readonly TierId[] = ['easy', 'medium', 'hard', 'expert', 'nightmare'];
 
 const toBase64Url = (bytes: readonly number[]): string =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');

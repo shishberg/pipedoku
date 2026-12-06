@@ -3,34 +3,34 @@ import { hotbarGeometry } from './hotbarGeometry';
 
 const view = { side: true, slots: 10, width: 1280, height: 720, rem: 16, border: 3 };
 
-describe('hotbarGeometry columns', () => {
+describe('hotbarGeometry shape beside the board', () => {
   it('is one column when a column of slots reaches the minimum', () => {
-    expect(hotbarGeometry(view).columns).toBe(1);
-    expect(hotbarGeometry({ ...view, width: 1440, height: 800 }).columns).toBe(1);
+    expect(hotbarGeometry(view).shape).toBe('column');
+    expect(hotbarGeometry({ ...view, width: 1440, height: 800 }).shape).toBe('column');
   });
 
   it('is two columns in the side layout when one column would be under the minimum', () => {
-    expect(hotbarGeometry({ ...view, width: 915, height: 412 }).columns).toBe(2);
-    expect(hotbarGeometry({ ...view, width: 568, height: 320 }).columns).toBe(2);
+    expect(hotbarGeometry({ ...view, width: 915, height: 412 }).shape).toBe('two-columns');
+    expect(hotbarGeometry({ ...view, width: 568, height: 320 }).shape).toBe('two-columns');
   });
 
   it('is one column for fewer slots that still fit', () => {
-    expect(hotbarGeometry({ ...view, width: 915, height: 412, slots: 6 }).columns).toBe(1);
+    expect(hotbarGeometry({ ...view, width: 915, height: 412, slots: 6 }).shape).toBe('column');
   });
 
-  it('is one column under the board, where the hotbar is a row', () => {
-    expect(hotbarGeometry({ ...view, side: false, width: 600, height: 300 }).columns).toBe(1);
+  it('is a row under the board when the slots are wide enough', () => {
+    expect(hotbarGeometry({ ...view, side: false, width: 600, height: 300 }).shape).toBe('row');
   });
 
   it('splits at the height where one column of ten slots is 40px', () => {
     // 40 + 6 + 11 gaps of 8 = 134px of fixed size, plus ten 40px slots.
-    expect(hotbarGeometry({ ...view, width: 1000, height: 534 }).columns).toBe(1);
-    expect(hotbarGeometry({ ...view, width: 1000, height: 533 }).columns).toBe(2);
+    expect(hotbarGeometry({ ...view, width: 1000, height: 534 }).shape).toBe('column');
+    expect(hotbarGeometry({ ...view, width: 1000, height: 533 }).shape).toBe('two-columns');
   });
 
   it('follows the root font size and the border width', () => {
-    expect(hotbarGeometry({ ...view, width: 1000, height: 534, rem: 20 }).columns).toBe(2);
-    expect(hotbarGeometry({ ...view, width: 1000, height: 534, border: 4 }).columns).toBe(2);
+    expect(hotbarGeometry({ ...view, width: 1000, height: 534, rem: 20 }).shape).toBe('two-columns');
+    expect(hotbarGeometry({ ...view, width: 1000, height: 534, border: 4 }).shape).toBe('two-columns');
   });
 });
 
@@ -65,5 +65,35 @@ describe('hotbarGeometry custom properties', () => {
   it('lets the minimum slot shrink with a smaller maximum', () => {
     const { vars } = hotbarGeometry({ ...view, slots: 1, width: 568, height: 80 });
     expect(vars['--slot-min']).toBe(vars['--slot-max']);
+  });
+});
+
+describe('hotbarGeometry under the board', () => {
+  const under = { ...view, side: false, height: 740 };
+
+  it('keeps one row for every tier of ten slots or fewer at every width from 320px', () => {
+    for (let width = 320; width <= 2560; width++) {
+      for (let slots = 1; slots <= 10; slots++) {
+        expect(hotbarGeometry({ ...under, width, slots }).shape, `${slots} slots at ${width}px`).toBe('row');
+        expect(hotbarGeometry({ ...under, width, slots }).vars, `${slots} slots at ${width}px`).toEqual({ '--hotbar-gap': expect.any(String) });
+      }
+    }
+  });
+
+  it('splits more than ten slots into two rows at every width', () => {
+    for (const width of [320, 375, 430, 600, 768, 1024, 2560]) {
+      const g = hotbarGeometry({ ...under, width, slots: 16 });
+      expect(g.shape, `${width}px`).toBe('two-rows');
+      expect(g.vars['--hotbar-columns']).toBe(8);
+    }
+    expect(hotbarGeometry({ ...under, width: 375, slots: 11 }).shape).toBe('two-rows');
+  });
+
+  it('puts the extra slot of an odd count in the top row', () => {
+    expect(hotbarGeometry({ ...under, width: 320, slots: 15 }).vars['--hotbar-columns']).toBe(8);
+  });
+
+  it('never splits a single slot', () => {
+    expect(hotbarGeometry({ ...under, width: 100, slots: 1 }).shape).toBe('row');
   });
 });

@@ -114,6 +114,16 @@ describe('onCellKeydown', () => {
   });
 });
 
+describe('onCellKeydown with 16 tiles', () => {
+  it('places tiles 1, 9 and 10 with the digit keys 1, 9 and 0', () => {
+    const tiles = Array.from({ length: 16 }, (_, i) => 15 - i);
+    const game = createGame(smallPuzzle());
+    const place = vi.spyOn(game, 'placeTile');
+    for (const key of ['1', '9', '0']) onCellKeydown(new KeyboardEvent('keydown', { key, cancelable: true }), 5, game, tiles, vi.fn());
+    expect(place.mock.calls).toEqual([[5, 15], [5, 7], [5, 6]]);
+  });
+});
+
 describe('keyShortcuts', () => {
   it('lists the arrow and delete keys', () => {
     expect(keyShortcuts(4)).toContain('Shift+ArrowRight');
@@ -126,5 +136,6 @@ describe('keyShortcuts', () => {
     expect(digits(9)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     expect(digits(10)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
     expect(digits(12)).toEqual(digits(10));
+    expect(digits(16)).toEqual(digits(10));
   });
 });
