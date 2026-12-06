@@ -5,13 +5,10 @@ import { hasTranslationSymmetry } from './symmetry';
 import type { Puzzle } from './puzzle';
 import { initialBoard } from './board';
 import { validate } from './validate';
+import { diagonalPairs, echo } from './echo';
 import { baseGrid, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
 
 const spec = { size: WALK_SIZE, tiles: Array.from({ length: 16 }, (_, i) => i) };
-/** How many cells equal the cell 8 down and 8 across. */
-const halfBoardRepeats = (grid: readonly number[]): number =>
-  grid.filter((t, i) => t === grid[((Math.floor(i / 16) + 8) % 16) * 16 + ((i % 16) + 8) % 16]).length;
-
 const solvedFor = (grid: readonly number[]): boolean => {
   const puzzle: Puzzle = { tier: 'nightmare', size: WALK_SIZE, tiles: spec.tiles, givens: [...grid] };
   return validate(puzzle, initialBoard(puzzle)).solved;
@@ -93,9 +90,12 @@ describe('walk', () => {
     for (let i = 0; i < walks.length; i++) for (let j = i + 1; j < walks.length; j++) expect(shared(walks[i]!, walks[j]!)).toBeLessThan(80);
   }, 60_000);
 
-  it('stays close to a repeat under the half-board shift without being one', () => {
-    const repeats = halfBoardRepeats(walkedSolution(createRng('walk:a')));
-    expect(repeats).toBeGreaterThan(128);
-    expect(repeats).toBeLessThan(256);
-  }, 30_000);
+  // Single seeds vary a lot (echo 97 to 194, diagonal pairs 24 to 67 on these four), so the bounds are on the mean of the four. Steered
+  // they average 157 and 45. Unsteered, the same seeds average 216 and 71 (echo 192 to 240), so the bounds sit about midway.
+  it('steering keeps the echo and the diagonal repeats low', () => {
+    const walks = ['walk:a', 'walk:b', 'walk:c', 'walk:d'].map((seed) => walkedSolution(createRng(seed)));
+    const mean = (f: (g: readonly number[]) => number): number => walks.reduce((sum, g) => sum + f(g), 0) / walks.length;
+    expect(mean((g) => echo(g, WALK_SIZE))).toBeLessThan(190);
+    expect(mean((g) => diagonalPairs(g, WALK_SIZE))).toBeLessThan(58);
+  }, 60_000);
 });

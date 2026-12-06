@@ -1,3 +1,4 @@
+import { diagonalPairs, echo } from './echo';
 import type { Rng } from './rng';
 import { randomCompletion } from './solver';
 import { hasTranslationSymmetry } from './symmetry';
@@ -10,9 +11,16 @@ const TILES: readonly Tile[] = Array.from({ length: WALK_SIZE }, (_, i) => i);
 /** Fraction of cells the walk clears at each step. */
 const CLEAR = 0.8;
 /** Solver nodes (every `dfs` call, leaves included) one completion may visit before the step is skipped. */
-const STEP_NODES = 5000;
+const STEP_NODES = 300;
+/** Steps that accept every completion. */
+const WARM_STEPS = 300;
+/** Steps after the warm-up that accept a completion only when the score does not rise. */
+const STEER_STEPS = 1500;
 /** Steps taken before the walk may stop. */
-const MIN_STEPS = 300;
+const MIN_STEPS = WARM_STEPS + STEER_STEPS;
+
+/** What steering minimizes. Diagonal repeats count double: they are a smaller measure than the echo but more visible. */
+const score = (grid: readonly Tile[]): number => echo(grid, WALK_SIZE) + 2 * diagonalPairs(grid, WALK_SIZE);
 
 /** Horizontal and vertical pipe patterns of one row, indexed by column. */
 const H = [...'0000010101011111'].map(Number);
@@ -73,25 +81,43 @@ const drawSymmetry = (rng: Rng): Symmetry => {
  *
  * A 16x16 grid needs all 16 tiles in every row and column, and `randomSolution`'s search cannot find a full solution of that size
  * (it fails even after thousands of restarts). So this starts from `baseGrid` and walks: each step clears most cells and asks the
- * solver for a random completion of the rest under a node limit. A completion replaces the grid, a step that hits the limit leaves it.
- * It stops after `MIN_STEPS` steps, once the grid has no translation symmetry, and throws if that takes more than `maxSteps` steps.
+ * solver for a random completion of the rest under a node limit of `STEP_NODES`. A step that hits the limit leaves the grid.
+ * Before the first step, four rng draws pick a symmetry (see `drawSymmetry`) that is applied to the base grid, which spreads the
+ * starting points across days: 300 steps alone leave seeds sharing many cells with the base grid and with each other.
  *
- * 300 steps do not mix the base grid, so two seeds would share many cells. Before the first step, four rng draws pick a symmetry
- * (see `drawSymmetry`) that is applied to the base grid, which spreads the starting points across days.
+ * The first `WARM_STEPS` steps accept every completion. The next `STEER_STEPS` steps accept a completion only when its `score` does
+ * not rise, and skip one equal to the current grid. The score is the echo (the most cells equal to their translated cell, over all
+ * translations) plus twice the diagonal pairs (see `echo.ts`). Unsteered, the walk leaves a median echo of 216 of 256 cells, mostly
+ * at the translation (8, 8), and a median of 73 of 512 diagonal pairs. Steered, over 40 seeds the medians were about 140 and 40.
+ * The node limit is 300 rather than 5000 because 300 nodes keep 125 of the 140 moves a
+ * 300-step walk makes and cost 171 ms instead of 1207 ms.
  *
- * Known property: the grids the walk reaches stay close to a repeat under the half-board translation (8, 8). Typically 190 to 240 of
- * the 256 cells equal the cell 8 down and 8 across, and the grid is never exactly symmetric. The (8, 8) translation commutes with
- * every symmetry above, so the property survives them.
+ * It then continues, under the same acceptance rule, until the grid has no translation symmetry, and throws if that takes more than
+ * `maxSteps` steps.
  *
- * Deterministic per rng: the rng draws and the node limit are the only inputs, and there is no clock.
+ * Known properties: the echo is reduced, not removed, and each tile still tends to stay on one family of diagonals.
+ *
+ * Deterministic per rng: the rng draws and the node limit are the only inputs, and there is no clock. Draw order: the four of
+ * `drawSymmetry`, then per step one draw per cell for the clearing (cell order), then whatever `randomCompletion` draws.
  */
-export function walkedSolution(rng: Rng, maxSteps = 4 * MIN_STEPS): Tile[] {
+export function walkedSolution(rng: Rng, maxSteps = 2 * MIN_STEPS): Tile[] {
   let grid = symmetrize(baseGrid(), drawSymmetry(rng));
+  let current = 0;
   for (let step = 0; step < MIN_STEPS || hasTranslationSymmetry(grid, WALK_SIZE); step++) {
     if (step >= maxSteps) throw new Error(`no solution without translation symmetry within ${maxSteps} walk steps`);
+    if (step === WARM_STEPS) current = score(grid);
     const givens = grid.map((t) => (rng.next() < CLEAR ? null : t));
     const next = randomCompletion({ size: WALK_SIZE, tiles: TILES }, givens, rng, STEP_NODES);
-    if (next !== null) grid = next;
+    if (next === null) continue;
+    if (step < WARM_STEPS) {
+      grid = next;
+    } else if (next.some((t, i) => t !== grid[i])) {
+      const nextScore = score(next);
+      if (nextScore <= current) {
+        grid = next;
+        current = nextScore;
+      }
+    }
   }
   return grid;
 }
