@@ -1,5 +1,5 @@
-import { flushPromises, type VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mountApp } from './appTesting';
 import { installSolutionToggle } from './devSolution';
 import { encodeShare } from './game/share';
@@ -16,8 +16,12 @@ const puzzles: Partial<Record<TierId, ReturnType<typeof fixturePuzzle>>> = {
 const loader: PuzzleLoader = { load: async (tier) => puzzles[tier]! };
 
 let dispose = (): void => {};
+const bars: HTMLElement[] = [];
 afterEach(() => {
   dispose();
+  dispose = () => {};
+  for (const bar of bars.splice(0)) bar.remove();
+  vi.restoreAllMocks();
   window.history.replaceState(null, '', '/');
 });
 
@@ -27,6 +31,7 @@ async function setup() {
   const store = createStore(backend);
   const wrapper = mountApp({ loader, store, today: () => DAY });
   const bar = document.body.appendChild(document.createElement('div'));
+  bars.push(bar);
   dispose = installSolutionToggle({ root: wrapper.element, bar, date: () => DAY, store });
   await flushPromises();
   const button = bar.querySelector('button')!;
@@ -80,11 +85,18 @@ describe('dev solution toggle', () => {
 
   it('is disabled while the puzzle loads and enables once it is saved', async () => {
     const store = createStore(memoryBackend());
-    const wrapper = mountApp({ loader: { load: () => new Promise(() => {}) }, store, today: () => DAY });
+    let finish: (p: Awaited<ReturnType<PuzzleLoader['load']>>) => void = () => {};
+    const slow: PuzzleLoader = { load: () => new Promise((resolve) => (finish = resolve)) };
+    const wrapper = mountApp({ loader: slow, store, today: () => DAY });
     const bar = document.body.appendChild(document.createElement('div'));
+    bars.push(bar);
     dispose = installSolutionToggle({ root: wrapper.element, bar, date: () => DAY, store });
     await flushPromises();
-    expect(bar.querySelector('button')!.disabled).toBe(true);
+    const button = bar.querySelector('button')!;
+    expect(button.disabled).toBe(true);
+    finish(puzzles.easy!);
+    await flushPromises();
+    expect(button.disabled).toBe(false);
   });
 
   it('does nothing for a shared puzzle, which has no stored solution, and returns when a tier is chosen', async () => {
@@ -117,7 +129,25 @@ describe('dev solution toggle', () => {
   it('removes its button and panel when disposed', async () => {
     const { bar } = await setup();
     dispose();
+    dispose = () => {};
     expect(bar.querySelector('button')).toBeNull();
     expect(document.querySelector('[data-dev-solution]')).toBeNull();
+  });
+
+  it('follows the board without a frame loop, and stops listening when hidden', async () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame');
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const { button } = await setup();
+    raf.mockClear();
+    add.mockClear();
+    button.click();
+    await flushPromises();
+    expect(raf).not.toHaveBeenCalled();
+    const added = add.mock.calls.filter(([type]) => type === 'resize' || type === 'scroll');
+    expect(added.map(([type]) => type).sort()).toEqual(['resize', 'scroll']);
+    button.click();
+    await flushPromises();
+    for (const [type, fn] of added) expect(remove.mock.calls.some(([t, f]) => t === type && f === fn)).toBe(true);
   });
 });

@@ -14,14 +14,14 @@ describe('hotbarGeometry shape beside the board', () => {
     expect(hotbarGeometry({ ...view, width: 568, height: 320 }).shape).toBe('two-columns');
   });
 
-  it('is two columns for more than ten slots however tall the window is', () => {
-    for (const height of [800, 1080, 1440, 2160]) {
+  it('is two columns for 16 slots in the tallest side layout, where one column would still reach 40px', () => {
+    for (const height of [830, 860, 900]) {
       const g = hotbarGeometry({ ...view, width: 2560, height, slots: 16 });
       expect(g.shape, `${height}px`).toBe('two-columns');
       expect(g.vars['--hotbar-columns']).toBe(2);
     }
-    expect(hotbarGeometry({ ...view, width: 2560, height: 1440, slots: 11 }).shape).toBe('two-columns');
-    expect(hotbarGeometry({ ...view, width: 2560, height: 1440, slots: 10 }).shape).toBe('column');
+    expect(hotbarGeometry({ ...view, width: 2560, height: 900, slots: 11 }).shape).toBe('two-columns');
+    expect(hotbarGeometry({ ...view, width: 2560, height: 900, slots: 10 }).shape).toBe('column');
   });
 
   it('is one column for fewer slots that still fit', () => {

@@ -151,7 +151,7 @@ for (const v of VIEWPORTS) {
       });
     }
 
-    if (v.layout === 'row' && v.nightmare && v.expertColumns === 1) {
+    if (v.layout === 'row' && v.nightmare) {
       // Nightmare's 16 slots could fit one column in a tall window, but more than ten always split in two.
       test('Nightmare has two columns of 8 however tall the window is', async ({ page }) => {
         const { slots } = await measured(page, 'nightmare');
@@ -159,6 +159,9 @@ for (const v of VIEWPORTS) {
         expect(rowsOf(slots)).toBe(8);
         for (const s of slots) expect(s.width).toBeLessThanOrEqual(76.5);
       });
+    }
+
+    if (v.layout === 'row' && v.expertColumns === 1) {
       for (const tier of TIER_IDS.filter((t) => t !== 'nightmare')) {
         test(`${tier} keeps one column of slots no bigger than 76 px`, async ({ page }) => {
           const { slots } = await measured(page, tier);
