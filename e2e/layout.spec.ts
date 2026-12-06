@@ -33,7 +33,8 @@ const VIEWPORTS: Viewport[] = [
   { width: 1280, height: 720, layout: 'row', expertColumns: 1, nightmare: true },
   { width: 1280, height: 800, layout: 'row', nightmare: true, topBar: ['daily'] },
   { width: 1440, height: 800, layout: 'row', leastBoard: 560, expertColumns: 1, alignedTops: true, topBar: ['shared'] },
-  { width: 1440, height: 900, layout: 'row' },
+  { width: 1440, height: 900, layout: 'row', expertColumns: 1, nightmare: true },
+  { width: 1920, height: 900, layout: 'row', expertColumns: 1, nightmare: true },
   { width: 320, height: 640, layout: 'column', topBar: ['shared'] },
   { width: 320, height: 740, layout: 'column', topBar: ['daily'], nightmare: true },
   { width: 360, height: 740, layout: 'column', topBar: ['shared'] },
@@ -43,6 +44,8 @@ const VIEWPORTS: Viewport[] = [
   { width: 430, height: 932, layout: 'column' },
   { width: 1024, height: 768, layout: 'column' },
   { width: 1728, height: 1000, layout: 'column' },
+  { width: 1920, height: 1080, layout: 'column', nightmare: true },
+  { width: 2560, height: 1440, layout: 'column', nightmare: true },
 ];
 
 const narrow = VIEWPORTS.filter((v) => v.layout === 'column' && v.width <= 375);
@@ -146,6 +149,23 @@ for (const v of VIEWPORTS) {
           }
         }
       });
+    }
+
+    if (v.layout === 'row' && v.nightmare && v.expertColumns === 1) {
+      // Nightmare's 16 slots could fit one column in a tall window, but more than ten always split in two.
+      test('Nightmare has two columns of 8 however tall the window is', async ({ page }) => {
+        const { slots } = await measured(page, 'nightmare');
+        expect(columnsOf(slots)).toBe(2);
+        expect(rowsOf(slots)).toBe(8);
+        for (const s of slots) expect(s.width).toBeLessThanOrEqual(76.5);
+      });
+      for (const tier of TIER_IDS.filter((t) => t !== 'nightmare')) {
+        test(`${tier} keeps one column of slots no bigger than 76 px`, async ({ page }) => {
+          const { slots } = await measured(page, tier);
+          expect(columnsOf(slots)).toBe(1);
+          for (const s of slots) expect(s.width).toBeLessThanOrEqual(76.5);
+        });
+      }
     }
 
     for (const mode of v.topBar ?? []) {
