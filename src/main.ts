@@ -6,5 +6,10 @@ import './components/board.css';
 const dev = import.meta.env.DEV && import.meta.env.MODE === 'development';
 // Development only: `?nightmare` unlocks Nightmare without solving Expert.
 if (dev && new URLSearchParams(location.search).has('nightmare')) browserStore().unlockNightmare();
-const props = dev ? { today: (await import('./devDate')).devDate() } : {};
-createApp(App, props).mount('#app');
+const today = dev ? (await import('./devDate')).devDate() : undefined;
+createApp(App, { today }).mount('#app');
+// Development only: a Solution button in the date bar shows the solution of the puzzle on screen.
+if (dev) {
+  const { installSolutionToggle } = await import('./devSolution');
+  installSolutionToggle({ root: document.getElementById('app')!, bar: document.querySelector<HTMLElement>('[data-dev-date]')!, date: today!, store: browserStore() });
+}

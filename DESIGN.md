@@ -91,3 +91,11 @@ The only text is the title, the tier labels, the share menu's two item labels an
 `pnpm build` type-checks and builds to `dist/`. To serve the app under a sub-path, pass Vite's `--base=/<path>/` to the build; dev and preview serve from `/`.
 
 `pnpm screenshot` plays a fixed day's puzzle part way and writes `screenshot.png`, the whole window. With `--card <path>` it also writes a 1200x800 image of a block of the board, with no title bar or hotbar.
+
+## Development tools
+
+Only the dev server (`pnpm dev`, mode `development`) has these. `main.ts` loads them behind that check, so a production build, and the e2e server (mode `e2e`), contain none of it.
+
+- **Date bar** (`devDate.ts`): a small bar at the bottom left changes the day the app plays, through `?date=YYYY-MM-DD`. Each change reloads the page, because the session reads the date once.
+- **Solution button** (`devSolution.ts`, `DevSolutionGrid.vue`): a toggle in the date bar. While on, a panel over the board draws the solution of the tier on screen with `TileArt`, givens in grey. It reads the saved game (`pipedoku:v1:<date>:<tier>`) and the pressed tier button, and writes nothing, so progress, the solved mark and the Nightmare unlock are untouched and the app has no code for it. It follows a tier change. A shared puzzle has no stored solution, so the button is disabled until a tier is chosen. Typing a digit with a cell focused still edits the hidden board.
+- `?nightmare` unlocks Nightmare (see Nightmare).
