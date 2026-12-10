@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { encodeShare } from '../src/game/share';
 import { TIER_IDS, TIERS } from '../src/engine/tiers';
-import { tileClass } from '../src/engine/tiles';
+import { tileColour } from '../src/engine/tiles';
 import { board, hotbarOrder, openGame, PINNED_DATE, settle, slot, test, unlockNightmare } from './helpers';
 
 interface Viewport {
@@ -148,13 +148,13 @@ for (const v of VIEWPORTS) {
         }
         if (columns === 2) {
           // Slots i and i + 1 share a row when i is even; slots i and i + 2 share a column.
-          for (const c of new Set(order.map(tileClass))) {
-            const inClass = order.flatMap((t, i) => (tileClass(t) === c ? [i] : []));
+          for (const c of new Set(order.map(tileColour))) {
+            const inClass = order.flatMap((t, i) => (tileColour(t) === c ? [i] : []));
             const reached = new Set([inClass[0]!]);
             for (const i of reached) {
               for (const j of [i % 2 === 0 ? i + 1 : i - 1, i - 2, i + 2]) if (inClass.includes(j)) reached.add(j);
             }
-            expect(reached.size, `class ${c} is one connected group`).toBe(inClass.length);
+            expect(reached.size, `colour ${c} is one connected group`).toBe(inClass.length);
           }
         }
       });

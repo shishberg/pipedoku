@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { E, N, S, W, rotate, tileClass, tileLabel, tilesOfClasses, rotations, type TileClass } from './tiles';
+import { E, N, S, W, rotate, tileClass, tileColour, tileLabel, tilesOfClasses, rotations, type TileClass } from './tiles';
 import { TIERS, TIER_IDS } from './tiers';
 
 describe('tiles', () => {
@@ -16,6 +16,18 @@ describe('tiles', () => {
     const counts: Record<TileClass, number> = { empty: 0, cross: 0, stub: 0, straight: 0, L: 0, T: 0 };
     for (let t = 0; t < 16; t++) counts[tileClass(t)]++;
     expect(counts).toEqual({ empty: 1, cross: 1, stub: 4, straight: 2, L: 4, T: 4 });
+  });
+
+  it('colours empty and cross the same and every other class its own', () => {
+    expect(tileColour(0)).toBe(tileColour(15));
+    const colours = new Set(Array.from({ length: 16 }, (_, t) => tileColour(t)));
+    expect(colours.size).toBe(5);
+    for (let a = 0; a < 16; a++) {
+      for (let b = 0; b < 16; b++) {
+        const sameGroup = tileClass(a) === tileClass(b) || (a + b === 15 && (a === 0 || a === 15));
+        expect(tileColour(a) === tileColour(b), `${a} and ${b}`).toBe(sameGroup);
+      }
+    }
   });
 
   it('tilesOfClasses returns a sorted union', () => {

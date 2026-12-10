@@ -8,18 +8,9 @@
  */
 import { computed } from 'vue';
 import { armShine, armStart, CAP, capShine, elbowPath, elbowShinePath, elbowTurns, OVERRUN, turn } from './tileGeometry';
-import { DIRS, hasArm, tileClass, type Dir, type Tile, type TileClass } from '../engine/tiles';
+import { DIRS, hasArm, tileClass, tileColour, type Dir, type Tile } from '../engine/tiles';
 
 const props = defineProps<{ tile: Tile }>();
-
-const COLOURS: Record<TileClass, string> = {
-  empty: 'var(--pipe-violet)',
-  cross: 'var(--pipe-violet)',
-  stub: 'var(--pipe-coral)',
-  straight: 'var(--pipe-green)',
-  L: 'var(--pipe-teal)',
-  T: 'var(--pipe-blue)',
-};
 
 /** Every outline is drawn before any body, so ink never lands on a body. */
 const LAYERS = [
@@ -28,7 +19,7 @@ const LAYERS = [
 ] as const;
 
 const cls = computed(() => tileClass(props.tile));
-const colour = computed(() => COLOURS[cls.value]);
+const colour = computed(() => `var(--pipe-${tileColour(props.tile)})`);
 const arms = computed<Dir[]>(() => DIRS.filter((d) => hasArm(props.tile, d)));
 const isElbow = computed(() => cls.value === 'L');
 const turns = computed(() => elbowTurns(props.tile));

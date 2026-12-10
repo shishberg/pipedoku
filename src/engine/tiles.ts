@@ -48,6 +48,20 @@ export function tileClass(t: Tile): TileClass {
   }
 }
 
+/** The colour a tile is drawn in. Empty and cross share one; every other class has its own. */
+export type TileColour = 'violet' | 'coral' | 'green' | 'teal' | 'blue';
+
+const CLASS_COLOURS: Record<TileClass, TileColour> = {
+  empty: 'violet',
+  cross: 'violet',
+  stub: 'coral',
+  straight: 'green',
+  L: 'teal',
+  T: 'blue',
+};
+
+export const tileColour = (t: Tile): TileColour => CLASS_COLOURS[tileClass(t)];
+
 const DIR_WORDS = ['north', 'east', 'south', 'west'];
 
 /** A short spoken name: the class, then the arms for every class that has some but not all, for example "L, east and south". */
