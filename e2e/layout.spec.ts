@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { encodeShare } from '../src/game/share';
 import { TIER_IDS, TIERS } from '../src/engine/tiers';
+import { tileClass } from '../src/engine/tiles';
 import { board, hotbarOrder, openGame, PINNED_DATE, settle, slot, test, unlockNightmare } from './helpers';
 
 interface Viewport {
@@ -130,22 +131,30 @@ for (const v of VIEWPORTS) {
 
     if (v.expertColumns !== undefined) {
       const columns = v.expertColumns;
-      test(`expert: the hotbar is ${columns} column${columns === 1 ? '' : 's'}, in reading order${columns === 2 ? ', and neighbouring slots connect' : ''}`, async ({ page }) => {
+      test(`expert: the hotbar is ${columns} column${columns === 1 ? '' : 's'}, in reading order${columns === 2 ? ', and each colour forms one connected group' : ''}`, async ({ page }) => {
         const { slots } = await measured(page, 'expert');
         expect(columnsOf(slots)).toBe(columns);
         const order = await hotbarOrder(page);
-        const arm = (tile: number, dir: number): boolean => (tile & (1 << dir)) !== 0;
         for (let i = 0; i < slots.length; i++) {
           const next = slots[i + columns];
           if (next !== undefined) {
             expect(Math.round(next.left)).toBe(Math.round(slots[i]!.left));
             expect(next.top).toBeGreaterThan(slots[i]!.top);
-            if (columns === 2) expect(arm(order[i]!, 2)).toBe(arm(order[i + 2]!, 0));
           }
           if (columns === 2 && i % 2 === 0) {
             expect(Math.round(slots[i + 1]!.top)).toBe(Math.round(slots[i]!.top));
             expect(slots[i + 1]!.left).toBeGreaterThan(slots[i]!.left);
-            expect(arm(order[i]!, 1)).toBe(arm(order[i + 1]!, 3));
+          }
+        }
+        if (columns === 2) {
+          // Slots i and i + 1 share a row when i is even; slots i and i + 2 share a column.
+          for (const c of new Set(order.map(tileClass))) {
+            const inClass = order.flatMap((t, i) => (tileClass(t) === c ? [i] : []));
+            const reached = new Set([inClass[0]!]);
+            for (const i of reached) {
+              for (const j of [i % 2 === 0 ? i + 1 : i - 1, i - 2, i + 2]) if (inClass.includes(j)) reached.add(j);
+            }
+            expect(reached.size, `class ${c} is one connected group`).toBe(inClass.length);
           }
         }
       });

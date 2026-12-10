@@ -9,9 +9,10 @@ export type HotbarShape = 'row' | 'column' | 'two-columns' | 'two-rows';
 /** Also the colour order, because tiles are coloured by class. */
 export const CLASS_ORDER: readonly TileClass[] = ['empty', 'cross', 'stub', 'straight', 'L', 'T'];
 
-// Cost weights, in priority order. Each level's total stays below the next weight (at most 16 tiles, so at most 120 pairs).
-const BROKEN = 1e9;
-const CLASS_CHANGE = 1e6;
+// Cost weights, in priority order. Each level's total stays below the next weight up: at most 22 neighbour pairs (16 tiles in
+// two columns: 8 across and 14 down), so under 2.2e7 for broken pairs, and at most 120 pairs of tiles for inversions.
+const CLASS_CHANGE = 1e9;
+const BROKEN = 1e6;
 const CLASS_INVERSION = 1e3;
 const VALUE_INVERSION = 1;
 
@@ -28,17 +29,18 @@ export const sortedTiles = (tiles: readonly Tile[]): Tile[] => [...tiles].sort((
  * A test checks each against the search.
  */
 export const FULL_SET_ORDERS = {
-  row: [0, 1, 2, 15, 10, 8, 4, 5, 3, 9, 6, 12, 7, 11, 14, 13],
-  column: [0, 2, 4, 15, 5, 1, 8, 10, 6, 3, 12, 9, 14, 7, 13, 11],
-  'two-columns': [0, 5, 8, 1, 4, 2, 15, 10, 3, 12, 6, 9, 7, 14, 11, 13],
+  row: [0, 1, 2, 8, 4, 5, 10, 15, 9, 3, 12, 6, 11, 13, 7, 14],
+  column: [0, 2, 4, 1, 8, 10, 5, 15, 3, 6, 9, 12, 7, 11, 14, 13],
+  'two-columns': [0, 15, 8, 1, 4, 2, 5, 10, 3, 12, 6, 9, 7, 14, 11, 13],
 } as const satisfies Record<Exclude<HotbarShape, 'two-rows'>, readonly Tile[]>;
 const FULL_SET_KEY = sortedTiles(Array.from({ length: 16 }, (_, i) => i)).join(',');
 
 /**
- * The order for a hotbar's tiles. Neighbouring slots follow the board's adjacency rule: across the wall between
- * them, both tiles have an arm or neither does. Among the orders that do, the colours stay grouped and follow
- * `CLASS_ORDER` as closely as that allows. The two ends are free. A tile set with no such chain still gets an
- * order, with as few broken neighbours as possible.
+ * The order for a hotbar's tiles. Tiles of one class (one colour) stay together: in a row or column as one run, in
+ * two columns as one block, with as few class changes between neighbours as possible. Within that, neighbouring slots
+ * follow the board's adjacency rule as far as possible: across the wall between them, both tiles have an arm or
+ * neither does. Then the colours follow `CLASS_ORDER` and the tiles within a colour follow tile value, as closely as
+ * the first two allow. The two ends are free. Some sets have broken neighbours, because grouping comes first.
  */
 export function hotbarOrder(tiles: readonly Tile[], shape: HotbarShape): Tile[] {
   if (shape === 'two-rows') return twoRows(tiles);

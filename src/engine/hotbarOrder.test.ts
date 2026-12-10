@@ -26,6 +26,24 @@ const neighbours = (n: number, shape: HotbarShape): [number, number, Dir, Dir][]
 const breaks = (order: readonly Tile[], shape: HotbarShape): number =>
   neighbours(order.length, shape).filter(([a, b, out, into]) => hasArm(order[a]!, out) !== hasArm(order[b]!, into)).length;
 const classChanges = (order: readonly Tile[]): number => order.slice(1).filter((t, i) => tileClass(t) !== tileClass(order[i]!)).length;
+/** Whether every tile class occupies one edge-connected region of the shape's grid. */
+const classesConnected = (order: readonly Tile[], shape: HotbarShape): boolean => {
+  const pairs = neighbours(order.length, shape);
+  return [...new Set(order.map(tileClass))].every((c) => {
+    const slots = order.flatMap((t, i) => (tileClass(t) === c ? [i] : []));
+    const seen = new Set([slots[0]!]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [x, y] of pairs) {
+        if (seen.has(x) !== seen.has(y) && tileClass(order[x]!) === c && tileClass(order[y]!) === c) {
+          seen.add(x).add(y);
+          grew = true;
+        }
+      }
+    }
+    return seen.size === slots.length;
+  });
+};
 const glyph = (t: Tile): string => ' ╵╶└╷│┌├╴┘─┴┐┤┬┼'[t]!;
 const glyphs = (order: readonly Tile[]): string => order.map(glyph).join('');
 const set = (...c: Parameters<typeof tilesOfClasses>[0]) => tilesOfClasses(c);
@@ -34,26 +52,37 @@ describe('hotbarOrder', () => {
   for (const tier of TIER_IDS) {
     for (const tiles of tierTileSets(tier)) {
       for (const shape of SHAPES) {
-        it(`${tier} ${glyphs(tiles)} ${shape}: a permutation whose neighbours all connect`, () => {
+        it(`${tier} ${glyphs(tiles)} ${shape}: a permutation with each colour in one connected group`, () => {
           const order = hotbarOrder(tiles, shape);
           expect([...order].sort((a, b) => a - b)).toEqual([...tiles].sort((a, b) => a - b));
-          expect(breaks(order, shape)).toBe(0);
+          expect(classesConnected(order, shape)).toBe(true);
         });
       }
     }
   }
 
-  it('orders the horizontal row as the prototype did', () => {
+  it('orders the horizontal row by colour group, then connections', () => {
     expect(glyphs(hotbarOrder(set('stub', 'L'), 'row'))).toBe('╵╶╴╷└┘┌┐');
     expect(glyphs(hotbarOrder(set('stub', 'T'), 'row'))).toBe('╵╶╴╷├┴┬┤');
     expect(glyphs(hotbarOrder(set('L', 'T'), 'row'))).toBe('└┘┌┐├┴┬┤');
-    expect(glyphs(hotbarOrder(set('empty', 'cross', 'straight', 'L'), 'row'))).toBe(' │└┼─┘┌┐');
+    expect(glyphs(hotbarOrder(set('empty', 'cross', 'straight', 'L'), 'row'))).toBe(' │─┼┘└┐┌');
   });
 
-  it('keeps colours grouped as tightly as the arm rule allows', () => {
+  it('puts each colour in one contiguous run, whether or not neighbours connect', () => {
     expect(classChanges(hotbarOrder(set('stub', 'L'), 'row'))).toBe(1);
     expect(classChanges(hotbarOrder(set('stub', 'L'), 'column'))).toBe(1);
     expect(classChanges(hotbarOrder(set('L', 'T'), 'row'))).toBe(1);
+  });
+
+  it('keeps a colour grouped even when splitting it would connect more neighbours', () => {
+    // When neighbours came first, the row was │╵╶─: the stubs sat between the two straights, which split the straights.
+    const tiles = set('stub', 'straight');
+    for (const shape of ['row', 'column'] as const) {
+      const order = hotbarOrder(tiles, shape);
+      expect(classChanges(order)).toBe(1);
+      expect(classesConnected(order, shape)).toBe(true);
+    }
+    expect(glyphs(hotbarOrder(tiles, 'row'))).toBe('╵╶╴╷│─');
   });
 
   it('gives each shape its own order', () => {
@@ -77,7 +106,7 @@ describe('hotbarOrder', () => {
     it('orders a few sets as expected', () => {
       expect(glyphs(hotbarOrder(set('stub', 'L'), 'two-columns'))).toBe('╵╶╴╷┌┘└┐');
       expect(glyphs(hotbarOrder(set('L', 'T'), 'two-columns'))).toBe('└┐┌┘├┬┴┤');
-      expect(glyphs(hotbarOrder(set('empty', 'cross', 'straight', 'L'), 'two-columns'))).toBe(' │─┼┌┘└┐');
+      expect(glyphs(hotbarOrder(set('empty', 'cross', 'straight', 'L'), 'two-columns'))).toBe(' ┼─│┌┘└┐');
     });
 
     it('returns a permutation when the count is odd, so the last row has one slot', () => {
@@ -105,26 +134,17 @@ describe('hotbarOrder', () => {
   describe('two rows', () => {
     const all = Array.from({ length: 16 }, (_, i) => i);
 
-    it('fills the top row left to right, then the bottom row, with every neighbour connecting in both directions', () => {
+    it('fills the top row left to right, then the bottom row, with each colour in one connected group', () => {
       const order = hotbarOrder(all, 'two-rows');
       expect([...order].sort((a, b) => a - b)).toEqual(all);
-      expect(breaks(order, 'two-rows')).toBe(0);
-      const top = order.slice(0, 8);
-      const bottom = order.slice(8);
-      for (let i = 0; i < 7; i++) {
-        expect(hasArm(top[i]!, 1)).toBe(hasArm(top[i + 1]!, 3));
-        expect(hasArm(bottom[i]!, 1)).toBe(hasArm(bottom[i + 1]!, 3));
-      }
-      for (let i = 0; i < 8; i++) {
-        expect(hasArm(top[i]!, 2)).toBe(hasArm(bottom[i]!, 0));
-      }
+      expect(classesConnected(order, 'two-rows')).toBe(true);
     });
 
     it('gives the top row the extra slot when the count is odd', () => {
       const tiles = set('stub', 'L', 'straight');
       const order = hotbarOrder(tiles, 'two-rows');
       expect(order).toHaveLength(tiles.length);
-      expect(breaks(order, 'two-rows')).toBe(0);
+      expect(classesConnected(order, 'two-rows')).toBe(true);
     });
 
     it('handles zero, one and two tiles', () => {
@@ -141,9 +161,9 @@ describe('hotbarOrder', () => {
   describe('all 16 tiles', () => {
     const all = Array.from({ length: 16 }, (_, i) => i);
     const expected: Record<Exclude<HotbarShape, 'two-rows'>, Tile[]> = {
-      row: [0, 1, 2, 15, 10, 8, 4, 5, 3, 9, 6, 12, 7, 11, 14, 13],
-      column: [0, 2, 4, 15, 5, 1, 8, 10, 6, 3, 12, 9, 14, 7, 13, 11],
-      'two-columns': [0, 5, 8, 1, 4, 2, 15, 10, 3, 12, 6, 9, 7, 14, 11, 13],
+      row: [0, 1, 2, 8, 4, 5, 10, 15, 9, 3, 12, 6, 11, 13, 7, 14],
+      column: [0, 2, 4, 1, 8, 10, 5, 15, 3, 6, 9, 12, 7, 11, 14, 13],
+      'two-columns': [0, 15, 8, 1, 4, 2, 5, 10, 3, 12, 6, 9, 7, 14, 11, 13],
     };
 
     it.each(SHAPES.filter((s): s is Exclude<HotbarShape, 'two-rows'> => s !== 'two-rows'))('%s: orders them as the exact search always has', (shape) => {
@@ -159,12 +179,12 @@ describe('hotbarOrder', () => {
   describe('against brute force', () => {
     const perms = <T>(a: T[]): T[][] => (a.length < 2 ? [a] : a.flatMap((x, i) => perms([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
     const rank = (t: Tile): number => CLASS_ORDER.indexOf(tileClass(t));
-    /** The cost the search minimises, written out directly: broken pairs, class changes, class inversions, value inversions. */
+    /** The cost the search minimises, written out directly: class changes, broken pairs, class inversions, value inversions. */
     const cost = (order: readonly Tile[], shape: HotbarShape): number => {
       let c = 0;
       for (const [a, b, out, into] of neighbours(order.length, shape)) {
-        if (hasArm(order[a]!, out) !== hasArm(order[b]!, into)) c += 1e9;
-        if (rank(order[a]!) !== rank(order[b]!)) c += 1e6;
+        if (rank(order[a]!) !== rank(order[b]!)) c += 1e9;
+        if (hasArm(order[a]!, out) !== hasArm(order[b]!, into)) c += 1e6;
       }
       for (let i = 0; i < order.length; i++) {
         for (let j = i + 1; j < order.length; j++) {
