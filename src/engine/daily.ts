@@ -15,16 +15,19 @@ const V2_PATTERNS: PatternId[] = [
   'no-direction', 'isolated', 'isolated-diagonal', 'closed-outline', 'whole-pipes',
 ];
 const SCATTERED: PatternId[] = ['mirror-lr', 'mirror-diag', 'isolated', 'isolated-diagonal'];
+const V3_PATTERNS = patternsOf(...V2_PATTERNS.filter((id) => !SCATTERED.includes(id)), 'inward', 'outward');
 
 /**
  * Generator versions in date order. A date uses the latest version that starts on or before it, so a generator change never alters an earlier day.
  * Never change a version's output: a change to the generator, its patterns, caps or rng use goes into a new version with a later start date, and the lock tests in `daily.test.ts` must keep passing.
  * v1 removes givens from a random order. v2 makes the givens follow a pattern. v3 drops the patterns whose givens look scattered and adds inward and outward.
+ * v4 makes Nightmare's solution with the arm walk instead of the cell-clearing walk; the other tiers and the patterns are v3's.
  */
 export const VERSIONS: readonly Version[] = [
-  { from: '2026-01-01', patterns: [], orders: 1 },
-  { from: '2026-12-02', patterns: patternsOf(...V2_PATTERNS), orders: 5 },
-  { from: '2026-12-04', patterns: patternsOf(...V2_PATTERNS.filter((id) => !SCATTERED.includes(id)), 'inward', 'outward'), orders: 5 },
+  { from: '2026-01-01', patterns: [], orders: 1, walk: 'cells' },
+  { from: '2026-12-02', patterns: patternsOf(...V2_PATTERNS), orders: 5, walk: 'cells' },
+  { from: '2026-12-04', patterns: V3_PATTERNS, orders: 5, walk: 'cells' },
+  { from: '2026-12-14', patterns: V3_PATTERNS, orders: 5, walk: 'arms' },
 ];
 
 /** The version for a date. A date before the first version gets the first. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { countSolutions, randomCompletion, randomSolution } from './solver';
+import { countSolutions, randomCompletion, randomCompletionKeeping, randomSolution } from './solver';
 import { tilesOfClasses } from './tiles';
 import { createRng } from './rng';
+import { mixedGrid } from './walk';
 import { TIERS, TIER_IDS, tierTileSets } from './tiers';
 
 const none = (n: number) => new Array<number | null>(n * n).fill(null);
@@ -84,5 +85,33 @@ describe('solver', () => {
     it('returns null when the node limit is reached first', () => {
       expect(randomCompletion(spec, none(4), createRng('c1'), 0)).toBeNull();
     });
+  });
+});
+
+describe('randomCompletionKeeping', () => {
+  const spec = { size: 16, tiles: Array.from({ length: 16 }, (_, i) => i) };
+  const grid = mixedGrid();
+
+  it.each([[5], [10]])('keeps the arms in mask %i and returns a valid solution', (keep) => {
+    // A single call may reach the node limit, so take the first of a few seeds that does not.
+    const next = Array.from({ length: 10 }, (_, i) => randomCompletionKeeping(spec, grid, keep, createRng(`keep:${i}`), 300)).find((r) => r !== null)!;
+    expect(next).toBeDefined();
+    expect(next.every((t, i) => (t & keep) === (grid[i]! & keep))).toBe(true);
+    expect(countSolutions(spec, next, 2)).toBe(1);
+  });
+
+  it('is deterministic per seed', () => {
+    const a = randomCompletionKeeping(spec, grid, 5, createRng('keep:a'), 300);
+    expect(randomCompletionKeeping(spec, grid, 5, createRng('keep:a'), 300)).toEqual(a);
+  });
+
+  it('returns null when the node limit is reached', () => {
+    expect(randomCompletionKeeping(spec, grid, 0, createRng('keep:a'), 1)).toBeNull();
+    expect(randomCompletionKeeping(spec, grid, 0, createRng('keep:a'), 0)).toBeNull();
+  });
+
+  it('returns null when no solution keeps the arms', () => {
+    const small = { size: 4, tiles: tilesOfClasses(['L']) };
+    expect(randomCompletionKeeping(small, [3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3], 15, createRng('keep:a'), 1000)).toBeNull();
   });
 });

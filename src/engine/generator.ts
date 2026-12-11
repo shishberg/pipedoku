@@ -5,7 +5,7 @@ import { randomSolution } from './solver';
 import { hasTranslationSymmetry } from './symmetry';
 import { TIERS, type TierId, type TierSpec } from './tiers';
 import { tileClass, tilesOfClasses, type Tile } from './tiles';
-import { walkedSolution } from './walk';
+import { armWalkedSolution, walkedSolution } from './walk';
 import type { DailyPuzzle } from './puzzle';
 
 /** What differs between generator versions. */
@@ -14,6 +14,8 @@ export interface GeneratorConfig {
   patterns: readonly Pattern[];
   /** Random removal orders tried when no pattern applies; the one that leaves the fewest givens wins. */
   orders: number;
+  /** Which walk makes a `'walk'` tier's solution: `'cells'` clears cells and re-solves them (`walkedSolution`), `'arms'` keeps two arms of every cell and re-solves the other two (`armWalkedSolution`). */
+  walk: 'cells' | 'arms';
 }
 
 /** A generated puzzle and the id of the pattern its givens follow, or null when none applies. */
@@ -52,7 +54,7 @@ export function generate(config: GeneratorConfig, tier: TierId, seed: string, sp
   const { size, rules, minGivens } = spec;
   const rng = createRng(seed);
   const tiles = tileSetFor(spec, rng);
-  const solution = spec.solution === 'walk' ? walkedSolution(rng) : asymmetricSolution(size, tiles, rng);
+  const solution = spec.solution === 'walk' ? (config.walk === 'arms' ? armWalkedSolution(rng) : walkedSolution(rng)) : asymmetricSolution(size, tiles, rng);
   const classes = [...new Set(tiles.map(tileClass))];
   const context = (cap: number): SearchContext => ({ size, tiles, rules, minGivens, cap, rng, solution });
   const build = (cells: readonly number[], pattern: string | null): Generated => ({

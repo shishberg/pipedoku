@@ -46,6 +46,8 @@ const SEEDS: Record<TierId, number>[] = [
   { easy: 6, medium: 6, hard: 4, expert: 3, nightmare: 1 },
   { easy: 40, medium: 40, hard: 30, expert: 20, nightmare: 1 },
   { easy: 10, medium: 10, hard: 10, expert: 6, nightmare: 2 },
+  // Only Nightmare differs from v3, and `daily.test.ts` checks that the other tiers match it exactly.
+  { easy: 3, medium: 3, hard: 3, expert: 2, nightmare: 2 },
 ];
 
 describe.each(VERSIONS.map((v, i) => [i + 1, v] as const))('generator v%i', (_n, version) => {

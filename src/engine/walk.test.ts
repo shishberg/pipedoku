@@ -7,7 +7,8 @@ import { initialBoard } from './board';
 import { validate } from './validate';
 import { diagonalPairs, echo } from './echo';
 import { generateDaily } from './daily';
-import { baseGrid, steerAccepts, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
+import { hasPeriodicArms } from './symmetry';
+import { armWalkedSolution, baseGrid, mixedGrid, steerAccepts, symmetrize, walkedSolution, WALK_SIZE, type Symmetry } from './walk';
 
 const spec = { size: WALK_SIZE, tiles: Array.from({ length: 16 }, (_, i) => i) };
 const solvedFor = (grid: readonly number[]): boolean => {
@@ -112,4 +113,38 @@ describe('walk', () => {
     expect(mean((g) => echo(g, WALK_SIZE))).toBeLessThan(190);
     expect(mean((g) => diagonalPairs(g, WALK_SIZE))).toBeLessThan(58);
   }, 60_000);
+});
+
+describe('arm walk', () => {
+  const seeds = ['arm:a', 'arm:b', 'arm:c'];
+  const walks = seeds.map((seed) => armWalkedSolution(createRng(seed)));
+
+  it('starts from a valid solution with no periodic arms and a low echo', () => {
+    const mixed = mixedGrid();
+    expect(mixed).toHaveLength(256);
+    expect(solvedFor(mixed)).toBe(true);
+    expect(hasPeriodicArms(mixed, WALK_SIZE)).toBe(false);
+    expect(echo(mixed, WALK_SIZE)).toBeLessThanOrEqual(64);
+  });
+
+  it('ends on a valid solution without periodic arms', () => {
+    for (const w of walks) {
+      expect(solvedFor(w)).toBe(true);
+      expect(hasPeriodicArms(w, WALK_SIZE)).toBe(false);
+    }
+  }, 30_000);
+
+  it('repeats itself much less than the cell-clearing walk', () => {
+    for (const w of walks) expect(echo(w, WALK_SIZE)).toBeLessThanOrEqual(80);
+  }, 30_000);
+
+  it('is deterministic per seed and varies with it', () => {
+    expect(armWalkedSolution(createRng(seeds[0]!))).toEqual(walks[0]);
+    expect(walks[1]).not.toEqual(walks[0]);
+    expect(walks[2]).not.toEqual(walks[0]);
+  }, 30_000);
+
+  it('throws when the step cap is reached before the walk may stop', () => {
+    expect(() => armWalkedSolution(createRng('arm:a'), 0)).toThrow(/steps/);
+  });
 });

@@ -1,7 +1,7 @@
 import { diagonalPairs, echo } from './echo';
 import type { Rng } from './rng';
-import { randomCompletion } from './solver';
-import { hasTranslationSymmetry } from './symmetry';
+import { randomCompletion, randomCompletionKeeping } from './solver';
+import { hasPeriodicArms, hasTranslationSymmetry } from './symmetry';
 import { rotate, transpose, type Tile } from './tiles';
 
 export const WALK_SIZE = 16;
@@ -42,6 +42,13 @@ const cyclicTile = (x: number): Tile => {
 export function baseGrid(): Tile[] {
   return Array.from({ length: WALK_SIZE * WALK_SIZE }, (_, i) => cyclicTile((i % WALK_SIZE) + Math.floor(i / WALK_SIZE)));
 }
+
+/** Fixed start of `armWalkedSolution`: a valid 16x16 solution with no periodic arms and an echo of at most 64, one hex digit per tile, row by row. */
+const MIXED_BASE =
+  '5783ec16ad2fb94013c2fd07e96ba85402d6b943f87aec154697a852bc3efd01d12bc69407853fea906ad78543c12bfe847e93c152d06abfc53f82d016947eab3bad04782fe9516c2ae9453c6bf8107d6ef8512d7abc04397fbc10693ead4528b9016efac543d782a8407fbed15293c6ec543baf901682d7fd152aeb8407c693';
+
+/** `MIXED_BASE` as tiles. */
+export const mixedGrid = (): Tile[] => Array.from(MIXED_BASE, (digit) => parseInt(digit, 16));
 
 /** A symmetry of the puzzle: it maps a valid solution to a valid solution. */
 export interface Symmetry {
@@ -124,6 +131,59 @@ export function walkedSolution(rng: Rng, maxSteps = MAX_WARM_STEPS): Tile[] {
       current = nextScore;
       return true;
     });
+  }
+  return grid;
+}
+
+/** Steps of the arm walk that accept every completion at least, before the echo and arm checks may end the warm-up. */
+const ARM_WARM_STEPS = 300;
+/** Steps of the arm walk after the warm-up. */
+const ARM_STEER_STEPS = 300;
+/** The arm walk's warm-up goes on while the echo is above this. */
+const ARM_WARM_ECHO = 64;
+/** Default cap on the arm walk's warm-up steps. */
+const ARM_MAX_WARM_STEPS = 4 * ARM_WARM_STEPS;
+/** Arms kept by even steps (north and south) and odd steps (east and west); the other two are re-solved. */
+const KEEP_VERTICAL = 1 | 4;
+const KEEP_HORIZONTAL = 2 | 8;
+
+/**
+ * A random 16x16 solution that repeats itself less than `walkedSolution`'s: the echo is typically 37 against 144.
+ *
+ * It starts from `mixedGrid` moved by a symmetry (four draws, see `drawSymmetry`), then walks. Step k keeps every cell's vertical arms
+ * (north and south) when k is even and its horizontal arms when k is odd, and asks `randomCompletionKeeping` to re-solve the other two
+ * under a node limit of 300; a step that hits the limit leaves the grid. Unlike clearing cells, this changes whole tiles along each
+ * row or column at once. A board whose east arms (or south arms) are periodic under some translation tends to stay so under this move,
+ * so the start has none and the walk never takes a completion that has them.
+ *
+ * The warm-up takes every completion without periodic arms (see `hasPeriodicArms`) for at least `ARM_WARM_STEPS` steps, and goes on
+ * while the echo is above 64. `maxWarmSteps` bounds the warm-up only, and the walk throws when the warm-up reaches it. Steering
+ * then runs exactly `ARM_STEER_STEPS` steps, counted on from the warm-up so the vertical and horizontal steps keep alternating. It
+ * skips a completion equal to the current grid or with periodic arms, and takes another only when its `score` does not rise.
+ *
+ * Deterministic per rng: the rng draws and the node limit are the only inputs, and there is no clock. Draw order: the four of
+ * `drawSymmetry`, then whatever `randomCompletionKeeping` draws at each step (none of its own).
+ */
+export function armWalkedSolution(rng: Rng, maxWarmSteps = ARM_MAX_WARM_STEPS): Tile[] {
+  const spec = { size: WALK_SIZE, tiles: TILES };
+  let grid = symmetrize(mixedGrid(), drawSymmetry(rng));
+  let k = 0;
+  const propose = (): Tile[] | null => randomCompletionKeeping(spec, grid, k++ % 2 === 1 ? KEEP_HORIZONTAL : KEEP_VERTICAL, rng, STEP_NODES);
+
+  for (let warm = 0; warm < ARM_WARM_STEPS || echo(grid, WALK_SIZE) > ARM_WARM_ECHO; warm++) {
+    if (warm >= maxWarmSteps) throw new Error(`echo still above ${ARM_WARM_ECHO} after ${maxWarmSteps} warm-up steps`);
+    const next = propose();
+    if (next !== null && !hasPeriodicArms(next, WALK_SIZE)) grid = next;
+  }
+
+  let current = score(grid);
+  for (let i = 0; i < ARM_STEER_STEPS; i++) {
+    const next = propose();
+    if (next === null || next.every((t, j) => t === grid[j]) || hasPeriodicArms(next, WALK_SIZE)) continue;
+    const nextScore = score(next);
+    if (nextScore > current) continue;
+    current = nextScore;
+    grid = next;
   }
   return grid;
 }

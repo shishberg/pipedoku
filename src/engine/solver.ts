@@ -126,14 +126,17 @@ function dfs(s: Search, cands: Uint16Array): void {
   }
 }
 
-function run(spec: Grid, givens: readonly (Tile | null)[], limit: number, rng: Rng | null, maxNodes = Infinity): Search {
-  const m = getModel(spec);
+function runFrom(m: Model, cands: Uint16Array | null, limit: number, rng: Rng | null, maxNodes = Infinity): Search {
   const s: Search = { m, ws: newWorkspace(m), limit, found: 0, rng, first: null, nodes: 0, maxNodes };
-  const cands = initialCandidates(m, givens);
   if (cands === null) return s;
   for (let i = 0; i < m.cells; i++) enqueue(s.ws, i);
   if (propagate(m, s.ws, cands)) dfs(s, cands);
   return s;
+}
+
+function run(spec: Grid, givens: readonly (Tile | null)[], limit: number, rng: Rng | null, maxNodes = Infinity): Search {
+  const m = getModel(spec);
+  return runFrom(m, initialCandidates(m, givens), limit, rng, maxNodes);
 }
 
 /** Counts solutions, stopping at `limit`. Use limit 2 to test uniqueness. */
@@ -154,5 +157,21 @@ export function randomSolution(spec: Grid, rng: Rng): Tile[] | null {
  */
 export function randomCompletion(spec: Grid, givens: readonly (Tile | null)[], rng: Rng, maxNodes: number): Tile[] | null {
   const s = run(spec, givens, 1, rng, maxNodes);
+  return s.first === null ? null : Array.from(s.first, (mask) => s.m.tiles[lowestBitIndex(mask)]!);
+}
+
+/**
+ * One random full solution in which every cell's arms selected by the bitmask `keep` (north 1, east 2, south 4, west 8) equal those of
+ * `grid`, or null when there is none or the search visits more than `maxNodes` nodes first. Cells may change tile whenever the kept
+ * arms allow it. The node count, not a clock, bounds the work, so the result depends only on the rng.
+ */
+export function randomCompletionKeeping(spec: Grid, grid: readonly Tile[], keep: number, rng: Rng, maxNodes: number): Tile[] | null {
+  const m = getModel(spec);
+  const cands = new Uint16Array(m.cells);
+  for (let i = 0; i < m.cells; i++) {
+    const want = grid[i]! & keep;
+    for (let t = 0; t < m.tiles.length; t++) if ((m.tiles[t]! & keep) === want) cands[i]! |= 1 << t;
+  }
+  const s = runFrom(m, cands, 1, rng, maxNodes);
   return s.first === null ? null : Array.from(s.first, (mask) => s.m.tiles[lowestBitIndex(mask)]!);
 }

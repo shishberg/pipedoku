@@ -3,7 +3,7 @@ import { dailyPuzzle, dailySeed, generateDaily, localDateString, versionFor, VER
 import { generate } from './generator';
 import { grade } from './grader';
 import { countSolutions } from './solver';
-import { hasTranslationSymmetry } from './symmetry';
+import { hasPeriodicArms, hasTranslationSymmetry } from './symmetry';
 import { TIERS, type TierId } from './tiers';
 
 const enc = (t: readonly (number | null)[]): string => t.map((v) => (v === null ? '.' : v.toString(16))).join('');
@@ -21,10 +21,10 @@ describe('localDateString', () => {
 });
 
 describe('versions', () => {
-  it('lists versions in date order, v3 starting on 2026-12-04', () => {
+  it('lists versions in date order, v4 starting on 2026-12-14', () => {
     const froms = VERSIONS.map((v) => v.from);
     expect(froms).toEqual([...froms].sort());
-    expect(froms.at(-1)).toBe('2026-12-04');
+    expect(froms.at(-1)).toBe('2026-12-14');
   });
 
   it('picks the latest version whose start date is not after the date', () => {
@@ -33,15 +33,22 @@ describe('versions', () => {
     expect(versionFor('2026-12-02')).toBe(VERSIONS[1]);
     expect(versionFor('2026-12-03')).toBe(VERSIONS[1]);
     expect(versionFor('2026-12-04')).toBe(VERSIONS[2]);
-    expect(versionFor('2027-05-05')).toBe(VERSIONS[2]);
+    expect(versionFor('2026-12-13')).toBe(VERSIONS[2]);
+    expect(versionFor('2026-12-14')).toBe(VERSIONS[3]);
+    expect(versionFor('2027-05-05')).toBe(VERSIONS[3]);
+  });
+
+  it('differs between v3 and v4 only in the walk', () => {
+    expect({ ...VERSIONS[3]!, from: '', walk: 'cells' }).toEqual({ ...VERSIONS[2]!, from: '' });
+    expect(VERSIONS.map((v) => v.walk)).toEqual(['cells', 'cells', 'cells', 'arms']);
   });
 
   it('uses the first version for dates before it', () => {
     expect(versionFor('2025-06-01')).toBe(VERSIONS[0]);
   });
 
-  it('generates with v1 on 2026-12-01, v2 on 2026-12-02 and v3 on 2026-12-04', () => {
-    for (const [date, version] of [['2026-12-01', VERSIONS[0]!], ['2026-12-02', VERSIONS[1]!], ['2026-12-04', VERSIONS[2]!]] as const) {
+  it('generates with v1 on 2026-12-01, v2 on 2026-12-02, v3 on 2026-12-04 and v4 on 2026-12-14', () => {
+    for (const [date, version] of [['2026-12-01', VERSIONS[0]!], ['2026-12-02', VERSIONS[1]!], ['2026-12-04', VERSIONS[2]!], ['2026-12-14', VERSIONS[3]!]] as const) {
       const expected = generate(version, 'easy', dailySeed(date, 'easy'));
       expect(generateDaily(date, 'easy')).toEqual(expected);
       expect(dailyPuzzle(date, 'easy')).toEqual(expected.puzzle);
@@ -135,11 +142,40 @@ describe('v3 output is locked', () => {
   }, 60_000);
 });
 
-/** Nightmare's output on the version in force on each date. Same rule as the versions above: a change to it goes into a new version. */
+/** Nightmare's output on the version in force on each date (v3 before 2026-12-14, v4 from it). Same rule as the versions above: a change to it goes into a new version. */
 const NIGHTMARE_LOCK: [string, TierId, string, string, string, string | null][] = [
   ['2026-12-06','nightmare','0123456789abcdef','...............9..........3..7.e...b.0.3.1......bd......3.0.f..7...............................8.06..........1......f.........8..f.........5......b..........6a.e...............................7..9.a.1......c5......b.1.a.9...d.4..9..........3...............','6ad543807bc12fe996fd12ac543807bec57b8043d12ae96fbd12ae943806fc5743806fc52ae97bd112ae97fd06bc5438806fc57be943d12a2e97fd16bc543a80afc17be943d5680207b8543e92fd16ace92ad16f807bc543fc043857ae92bd167be92ad16f8043c5543c06b817ae92fdd143e92ac56f807b3856bc02fd17ae94','rot180'],
+  ['2026-12-14', 'nightmare', '0123456789abcdef', '............b.....e..5......0.....7.....4..........0.a81.....c4..7....6..0.....d.b..7....c..................a8............a....9e....b............52..................a....c..e.0.....e..7....3..80.....fd5.6..........9.....7.....4......8..d.....9............', '2a86ec457fd3b91046efd57b913802acd57b913c46ea802f7fd02a813b96ec4557fec46a802913bd3b957fd6ec402a816ec7fd53b912a80413bd57f802aec469ec413b92a8057fd6fd52a8046ec13b97913802afd57c46eb02ac46ed57fb9138a803b917fd546ec2c46a802913bd57feb9146ec02a87fd53802913bec46fd57a', 'rot180'],
+  ['2027-03-15', 'nightmare', '0123456789abcdef', '......5....1.............7....eb.......7..c.......c....5.......06....3..2.........941.......3ac..b..........2.....4...6.f..............a.d...8.....6..........0..107.......6ad.........d..7....c5.......1....0.......a..0.......02....b.............c....2......', 'ec7bd052869143affd3a9416c78052ebb92e8507d3c416fa2ac147853ebd6f906ed053c12fa97b847f9412d06be83ac53b8506947afc2ed18043ad6bfc17e952c452e97abd03f816d516f83ea942bc079107bc2fe856ad4346e92fad507b813c57f86be9143ac02d13bc7af8052ed46902ad3ebc416f9578a86fc14392d507be', 'rot180'],
+];
+
+describe('v4', () => {
+  it.each(['easy', 'medium', 'hard', 'expert'] as const)('makes the same %s puzzle as v3 for the same seed', (tier) => {
+    const seed = dailySeed('2026-12-14', tier);
+    expect(generate(VERSIONS[3]!, tier, seed)).toEqual(generate(VERSIONS[2]!, tier, seed));
+  }, 60_000);
+
+  it('uses the cell-clearing walk on 2026-12-13 and the arm walk on 2026-12-14', () => {
+    const seed = dailySeed('2026-12-13', 'nightmare');
+    expect(generateDaily('2026-12-13', 'nightmare')).toEqual(generate(VERSIONS[2]!, 'nightmare', seed));
+    expect(hasPeriodicArms(generateDaily('2026-12-14', 'nightmare').puzzle.solution, 16)).toBe(false);
+  }, 120_000);
+});
+
+/** Nightmare on a date v3 covers, as it was when the arm walk was added: v3 is still what 2026-12-13 and earlier get. */
+const NIGHTMARE_V3_LOCK: [string, TierId, string, string, string, string | null][] = [
   ['2027-03-15','nightmare','0123456789abcdef','..........a.......7.05.......d6...............b...3.5..17..........a.........7.......b....6.......b.e......54.....a.......0.7......2.f.......6.....ea......8.9.......3....d.......0.........5..........ab..2.5...1...............01.......fb.a.......8..........','154396c2d7aebf80297805143befad6cead6c105429783bffc395041782d6eabbfead450168397c2ad543bf8296c017e83bfea96c01542d76eabfc2d54017839d7c2bf83954016ea3bfead6c01782954429783bfead6c01578016eabfc39542d968017eabfc2d543016c297ead543bf8c01542d783fbea96542d78396ebafc01','rot180'],
 ];
+
+describe('nightmare under v3', () => {
+  it.each(NIGHTMARE_V3_LOCK)('output is locked: %s %s', (date, tier, tiles, givens, solution, pattern) => {
+    const { puzzle: p, pattern: used } = generate(VERSIONS[2]!, tier, dailySeed(date, tier));
+    expect(p.tiles.map((t) => t.toString(16)).join('')).toBe(tiles);
+    expect(enc(p.givens)).toBe(givens);
+    expect(enc(p.solution)).toBe(solution);
+    expect(used).toBe(pattern);
+  }, 60_000);
+});
 
 describe('nightmare', () => {
   it.each(NIGHTMARE_LOCK)('output is locked: %s %s', (date, tier, tiles, givens, solution, pattern) => {
